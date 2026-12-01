@@ -18,7 +18,10 @@ use std::sync::{Arc, OnceLock};
 use envboard_admin::AdminService;
 use envboard_engine::Error;
 use envboard_host::{CaControl, HostOptions, Prepared, StorePresence};
-use envboard_protocol::{CaptureRows, DebugStartReq, EnvCreateReq, EnvView, Record};
+use envboard_protocol::{
+    CaptureRows, DebugStartReq, EnvCreateReq, EnvPatchReq, EnvView, ProxyPutReq, ProxyView, Record,
+    RulesImportReq, RulesImportResult,
+};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
@@ -129,6 +132,88 @@ pub fn reallocate_port(name: &str) -> Result<EnvView, Error> {
         Some(s) => s.admin.reallocate_port(name),
         None => Err(Error::internal_error("宿主尚未启动")),
     }
+}
+
+pub fn get(name: String) -> oneshot::Receiver<Result<EnvView, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread_read(move || match admin {
+        Some(admin) => admin.get(&name),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn update(name: String, patch: EnvPatchReq) -> oneshot::Receiver<Result<EnvView, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread(move || match admin {
+        Some(admin) => admin.update(&name, &patch),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn rules_list() -> oneshot::Receiver<Result<Vec<String>, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread_read(move || match admin {
+        Some(admin) => admin.rules_list(),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn rules_read(name: String) -> oneshot::Receiver<Result<String, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread_read(move || match admin {
+        Some(admin) => admin.rules_read(&name),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn rules_import(
+    request: RulesImportReq,
+) -> oneshot::Receiver<Result<RulesImportResult, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread(move || match admin {
+        Some(admin) => admin.rules_import(&request),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn rules_delete(name: String) -> oneshot::Receiver<Result<(), Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread(move || match admin {
+        Some(admin) => admin.rules_delete(&name),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn proxy_list() -> oneshot::Receiver<Result<Vec<ProxyView>, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread_read(move || match admin {
+        Some(admin) => admin.proxy_list(),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn proxy_get(name: String) -> oneshot::Receiver<Result<ProxyView, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread_read(move || match admin {
+        Some(admin) => admin.proxy_get(&name),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn proxy_put(request: ProxyPutReq) -> oneshot::Receiver<Result<ProxyView, Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread(move || match admin {
+        Some(admin) => admin.proxy_put(&request),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
+}
+
+pub fn proxy_delete(name: String) -> oneshot::Receiver<Result<(), Error>> {
+    let admin = service().map(|s| Arc::clone(&s.admin));
+    off_thread(move || match admin {
+        Some(admin) => admin.proxy_delete(&name),
+        None => Err(Error::internal_error("宿主尚未启动")),
+    })
 }
 
 /* ---------------- 抓包（EB-DESIGN-004：列表读瘦行，详情单独取） ---------------- */

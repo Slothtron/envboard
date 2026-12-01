@@ -6,7 +6,7 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 use crate::actions::{self, Ctx};
 use crate::model::{self, Env, Health};
 
-use super::rules::rules_empty_state;
+use super::rules::rules_page;
 
 // ---- 列宽 ----------------------------------------------------------------
 //
@@ -31,7 +31,10 @@ pub fn env_page(
         .w_full()
         .h_full()
         .flex_col()
-        .child(toolbar(ctx, filter, search))
+        .child(when(
+            move || section.get() == 0,
+            move || toolbar(ctx, filter, search),
+        ))
         .child(sub_tabs(section))
         // 行内错误条：写操作失败后停在这里，位置在内容流里，不是浮层。
         .child(when(
@@ -55,7 +58,7 @@ pub fn env_page(
                     move || section.get() == 0,
                     move || instance_table(ctx, filter, search),
                 ))
-                .child(when(move || section.get() == 1, rules_empty_state)),
+                .child(when(move || section.get() == 1, move || rules_page(ctx))),
         )
 }
 

@@ -11,13 +11,17 @@
 //! 对应通道：轮询成功不能证明上一次写入成功。写操作一律「先算结论、再刷一次
 //! 列表」：不依赖轮询的下一拍，点完立刻看到结果。
 
+use std::future::Future;
 use std::time::Duration;
 
 use envboard_engine::Error;
 use nsh_core::prelude::*;
 
 use crate::feedback::{Channel, Feedback, Notice};
-use crate::model::{self, Env, Health};
+use crate::model::{
+    self, Env, Health,
+    catalog::{RuleDraft, RuleEditor, RulesState},
+};
 use crate::prefs::{self, ThemeChoice};
 use crate::service;
 
@@ -45,6 +49,10 @@ pub struct Ctx {
     pub capture_env: Signal<Option<String>>,
     /// 关窗后常驻托盘（`ui.json` 的 `close_to_tray`，默认开）。
     pub close_to_tray: Signal<bool>,
+    /// 规则目录读取态；引用环境由页面结合 `envs` 现算。
+    pub rules: Signal<RulesState>,
+    /// 导入 / 编辑 / 查看规则模态；`None` 表示未打开。
+    pub rule_editor: Signal<Option<RuleEditor>>,
 }
 
 impl Ctx {
@@ -402,6 +410,194 @@ fn uninstall_ca(cx: Ctx) {
     });
 }
 
+// ---- 规则目录 --------------------------------------------------------------
+
+/// 任务只写信号、不建元素；从页面 owner 挂出去，关页 / 隐藏时也不能丢掉结果。
+fn detached(work: impl Future<Output = ()> + 'static) {
+    Owner::detached().run(|| spawn(work));
+}
+
+/// 进入规则子页与刷新共用。读失败保留旧目录，但在错误态明确拒绝把它当新数据展示。
+pub fn refresh_rules(cx: Ctx) {
+    cx.rules.set(RulesState::Loading);
+    detached(async move {
+        match service::rules_list().await {
+            Ok(Ok(names)) => {
+                cx.rules.set(RulesState::Ready(names));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+            }
+            Ok(Err(error)) => {
+                cx.rules.set(RulesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                let error = Error::internal_error("规则目录读取失败：回传通道已断开");
+                cx.rules.set(RulesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+        }
+    });
+}
+
+/// 读取正文后再开模态，避免把「名称有了」误当成「正文读到了」。
+pub fn open_rule(cx: Ctx, name: String, editing: bool) {
+    if cx.rule_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.rule_editor.set(Some(RuleEditor::new(RuleDraft::view(
+        name.clone(),
+        String::new(),
+    ))));
+    cx.rule_editor.update(|editor| {
+        if let Some(editor) = editor {
+            editor.busy = true;
+        }
+    });
+    detached(async move {
+        let result = match service::rules_read(name.clone()).await {
+            Ok(Ok(text)) => {
+                let draft = if editing {
+                    RuleDraft::edit(name.clone(), text)
+                } else {
+                    RuleDraft::view(name.clone(), text)
+                };
+                cx.rule_editor.set(Some(RuleEditor::new(draft)));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+                return;
+            }
+            Ok(Err(error)) => error,
+            Err(_) => Error::internal_error("规则正文读取失败：回传通道已断了"),
+        };
+        cx.rule_editor.set(None);
+        fail_page(cx, result);
+    });
+}
+
+pub fn import_rule(cx: Ctx) {
+    if cx.rule_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.rule_editor
+        .set(Some(RuleEditor::new(RuleDraft::import())));
+}
+
+/// 保存后必须回读账本的 rendered 正文：解析器会跳过非法行、合并重复项，
+/// 用户输入的文本不等于最终生效的文本。提交期间按钮与关闭入口都禁用。
+pub fn save_rule(cx: Ctx) {
+    let Some(mut editor) = cx.rule_editor.get() else {
+        return;
+    };
+    if editor.busy || editor.draft.view_only {
+        return;
+    }
+    if let Err(message) = editor.draft.validate() {
+        fail_page(cx, Error::invalid_config("rules.text", message));
+        return;
+    }
+    editor.busy = true;
+    cx.rule_editor.set(Some(editor.clone()));
+    let draft = editor.draft.clone();
+    detached(async move {
+        let request = envboard_protocol::RulesImportReq {
+            name: draft.name.trim().to_owned(),
+            text: draft.text.clone(),
+        };
+        let result = match service::rules_import(request).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) => {
+                finish_rule_failure(cx, error);
+                return;
+            }
+            Err(_) => {
+                finish_rule_failure(cx, Error::internal_error("规则保存失败：回传通道已断开"));
+                return;
+            }
+        };
+        // 保存可能已经落账，回读失败时不能假装正文同步成功；提示用户重读。
+        let text = match service::rules_read(result.name.clone()).await {
+            Ok(Ok(text)) => text,
+            Ok(Err(error)) => {
+                finish_rule_failure(cx, error);
+                return;
+            }
+            Err(_) => {
+                finish_rule_failure(
+                    cx,
+                    Error::internal_error("规则已保存，但正文回读失败：回传通道已断开"),
+                );
+                return;
+            }
+        };
+        if cx
+            .rule_editor
+            .get()
+            .is_none_or(|current| current.busy && current.draft.name == draft.name)
+        {
+            let mut normalized = draft.clone();
+            normalized.normalized(result.name.clone(), text);
+            cx.rule_editor.set(Some(RuleEditor::new(normalized)));
+        }
+        refresh(cx);
+        refresh_rules(cx);
+        succeed(
+            cx,
+            format!(
+                "{} 已保存：{} 条，跳过 {} 行，冲突 {} 条",
+                result.name, result.entries, result.skipped, result.conflicts
+            ),
+        );
+    });
+}
+
+fn finish_rule_failure(cx: Ctx, error: Error) {
+    cx.rule_editor.update(|editor| {
+        if let Some(editor) = editor {
+            editor.busy = false;
+        }
+    });
+    fail_page(cx, error);
+}
+
+/// 脏关闭先确认；提交中不允许关闭，避免结果回来时模态已不存在。
+pub fn close_rule(cx: Ctx) {
+    let Some(editor) = cx.rule_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    if editor.draft.is_dirty() {
+        cx.confirm.set(Some(Confirm::discard_rule()));
+    } else {
+        cx.rule_editor.set(None);
+    }
+}
+
+pub fn ask_delete_rule(cx: Ctx, item: &model::catalog::RuleItem) {
+    cx.confirm
+        .set(Some(Confirm::delete_rule(&item.name, &item.references)));
+}
+
+fn delete_rule(cx: Ctx, name: String) {
+    detached(async move {
+        match service::rules_delete(name.clone()).await {
+            Ok(Ok(())) => {
+                refresh(cx);
+                refresh_rules(cx);
+                succeed(cx, format!("{name} 已删除"));
+            }
+            Ok(Err(error)) => {
+                // 真契约是 conflict 且消息点名引用环境；不自动解绑、不伪造 rules_missing。
+                refresh(cx);
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                fail_page(cx, Error::internal_error("规则删除失败：回传通道已断开"));
+            }
+        }
+    });
+}
+
 // ---- 确认框 ----------------------------------------------------------------
 //
 // 破坏性动作**只有一处需要确认**：删除环境（不可逆）。其余“看着危险”的动作
@@ -412,6 +608,8 @@ fn uninstall_ca(cx: Ctx) {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Ask {
     DeleteEnv(String),
+    DeleteRule(String),
+    DiscardRule,
     UninstallCa,
     ClearCapture(String),
 }
@@ -442,6 +640,36 @@ impl Confirm {
             ),
             irreversible: true,
             confirm_label: "删除".to_owned(),
+        }
+    }
+
+    pub fn delete_rule(name: &str, references: &[String]) -> Self {
+        let impact = if references.is_empty() {
+            "当前没有环境绑定它。".to_owned()
+        } else {
+            format!(
+                "仍有环境绑定它：{}。请先解绑后再删除。",
+                references.join("、")
+            )
+        };
+        Self {
+            ask: Ask::DeleteRule(name.to_owned()),
+            title: format!("删除规则集 {name}？"),
+            note: "不可撤销".to_owned(),
+            body: format!("规则正文会从账本移除；{impact}"),
+            irreversible: true,
+            confirm_label: "删除".to_owned(),
+        }
+    }
+
+    pub fn discard_rule() -> Self {
+        Self {
+            ask: Ask::DiscardRule,
+            title: "放弃未保存的修改？".to_owned(),
+            note: "不可撤销".to_owned(),
+            body: "当前编辑器里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            irreversible: true,
+            confirm_label: "放弃修改".to_owned(),
         }
     }
 
@@ -491,6 +719,8 @@ pub fn run_confirm(cx: Ctx) {
     cx.confirm.set(None);
     match confirm.ask {
         Ask::DeleteEnv(name) => remove(cx, name),
+        Ask::DeleteRule(name) => delete_rule(cx, name),
+        Ask::DiscardRule => cx.rule_editor.set(None),
         Ask::UninstallCa => uninstall_ca(cx),
         // 清空之后本地的行由抓包页在下一拍发现代次变化时自己清掉：
         // 页面手里的行是页面自己的状态，`actions` 不越界去改它。

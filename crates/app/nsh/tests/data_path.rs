@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use envboard_host::HostOptions;
-use envboard_protocol::{EnvCreateReq, EnvPatchReq};
+use envboard_protocol::{EnvCreateReq, EnvPatchReq, RulesImportReq};
 
 /// 只给名字的建请求（端口交给管理器随机分）。
 fn named(name: &str) -> EnvCreateReq {
@@ -110,6 +110,52 @@ fn list_read_write_round_trip() {
         assert!(!dup.message.is_empty(), "错误必须带人话 message：{dup:?}");
         let bad = admin.create(&named("has space / slash")).unwrap_err();
         assert!(!bad.code.as_str().is_empty());
+
+        // 规则闭环：typed 导入返回真实跳过计数；被绑定时删除必须拒绝，解绑后才能删。
+        let imported = admin
+            .rules_import(&RulesImportReq {
+                name: "corp".to_owned(),
+                text: "10.0.0.1 api.example.com\nnonsense\n".to_owned(),
+            })
+            .expect("import rules");
+        assert_eq!(imported.entries, 1);
+        assert_eq!(imported.skipped, 1);
+        assert!(
+            admin
+                .rules_list()
+                .expect("rules list")
+                .contains(&"corp".to_owned())
+        );
+        assert!(
+            admin
+                .rules_read("corp")
+                .expect("rules read")
+                .contains("api.example.com")
+        );
+        let bound = admin
+            .update(
+                "alpha",
+                &EnvPatchReq {
+                    rules: Some(Some("corp".to_owned())),
+                    ..Default::default()
+                },
+            )
+            .expect("bind rules");
+        assert_eq!(bound.rules.as_deref(), Some("corp"));
+        let refused = admin.rules_delete("corp").unwrap_err();
+        assert_eq!(refused.code.as_str(), "conflict");
+        assert!(refused.message.contains("alpha"), "conflict 必须点名引用方");
+        admin
+            .update(
+                "alpha",
+                &EnvPatchReq {
+                    rules: Some(None),
+                    ..Default::default()
+                },
+            )
+            .expect("unbind rules");
+        admin.rules_delete("corp").expect("delete unbound rules");
+        assert!(admin.rules_list().expect("rules list").is_empty());
 
         // 删一条：列表少一行，再读一次确认真的没了。
         admin.remove("beta").expect("remove beta");

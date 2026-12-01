@@ -9,7 +9,9 @@
 
 pub mod body;
 pub mod capture;
+pub mod catalog;
 pub mod detail;
+pub mod form;
 pub mod har;
 
 use envboard_protocol::EnvView;
@@ -111,6 +113,8 @@ pub struct Env {
     pub listen: String,
     /// 「3 条」/「缺失」/「—」，由 `rules_count` / `rules_missing` 算。
     pub rules: String,
+    /// 绑定的规则集原名；目录页据此计算引用关系，编辑表单据此回显。
+    pub bound_rules: Option<String>,
     pub rules_missing: bool,
     pub upstream: Option<String>,
     pub description: String,
@@ -138,6 +142,7 @@ impl Env {
             port: view.listen.port,
             listen,
             rules,
+            bound_rules: view.rules,
             rules_missing: view.rules_missing,
             upstream: view.upstream,
             description: view.description,
@@ -362,6 +367,7 @@ fn env(name: &str, health: Health, port: u16, rules: &str, rules_missing: bool) 
         port,
         listen: format!("127.0.0.1:{port}"),
         rules: rules.to_owned(),
+        bound_rules: None,
         rules_missing,
         upstream: None,
         description: String::new(),
