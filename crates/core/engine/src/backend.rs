@@ -17,7 +17,7 @@ use crate::{
 
 use crate::ca::CaStore;
 use crate::config::EngineConfig;
-use crate::engine::{EngineInstance, EngineState};
+use crate::engine::{EngineInstance, EngineState, SHUTDOWN_JOIN_TIMEOUT};
 use crate::logsink::BoundedLinePump;
 use crate::trajectory::TrajectoryRecorder;
 
@@ -36,6 +36,8 @@ struct Entry {
     /// 最近一次成功装配的 spec 回执（start 与 apply 更新）。
     receipt: Mutex<String>,
     injected: Option<String>,
+    /// stop 正在同步等待线程退出；这期间禁止第二次 stop 抢走实例。
+    stopping: bool,
 }
 
 impl Entry {
@@ -54,6 +56,9 @@ impl Entry {
 pub struct EngineBackend {
     ca: CaStore,
     entries: Mutex<BTreeMap<String, Entry>>,
+    /// start 串行化：最终 contains_key 检查与 insert 在同一临界区，且不会与
+    /// 另一个正在装配的 start 交错。std 簿记锁本身不跨 await。
+    starts: tokio::sync::Mutex<()>,
     /// 轨迹记录器与会话 id，**独立于 entries 的生命周期**：stop 移除 Entry 后
     /// 再 start，seq/request_id 仍要续着上一次的走（否则轨迹文件断档）。
     recorders: Mutex<BTreeMap<String, (Arc<TrajectoryRecorder>, u64)>>,
@@ -66,9 +71,58 @@ impl EngineBackend {
         EngineBackend {
             ca,
             entries: Mutex::new(BTreeMap::new()),
+            starts: tokio::sync::Mutex::new(()),
             recorders: Mutex::new(BTreeMap::new()),
             capture_notify: Mutex::new(None),
         }
+    }
+
+    /// 停止实例，`within` 仅测试注入；超时保留 Entry，允许持原 handle 重试。
+    pub(crate) async fn stop_within(
+        &self,
+        handle: &EngineHandle,
+        within: std::time::Duration,
+    ) -> Result<(), Error> {
+        let engine = {
+            let mut entries = self.entries.lock().unwrap();
+            let entry = entries.get_mut(&handle.env).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NotFound,
+                    format!("no engine registered for environment {:?}", handle.env),
+                )
+            })?;
+            if entry.stopping {
+                return Err(Error::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "engine for environment {:?} is already stopping",
+                        handle.env
+                    ),
+                ));
+            }
+            entry.stopping = true;
+            entry.engine.take()
+        };
+        let (engine, result) = match engine {
+            Some(engine) => {
+                let result = engine.stop_within(within);
+                (Some(engine), result)
+            }
+            None => (None, Ok(())),
+        };
+        if let Err(error) = result {
+            // 失败即保留 Entry 与实例，Manager 可持原 handle 重试。
+            if let Some(engine) = engine {
+                let mut entries = self.entries.lock().unwrap();
+                if let Some(entry) = entries.get_mut(&handle.env) {
+                    entry.engine = Some(engine);
+                    entry.stopping = false;
+                }
+            }
+            return Err(error);
+        }
+        self.entries.lock().unwrap().remove(&handle.env);
+        Ok(())
     }
 
     /// 把后端级通知绑到一个环境上：引擎实例不知道自己是哪个环境（v2 纪律），
@@ -125,6 +179,7 @@ impl ProxyEngine for EngineBackend {
     }
 
     async fn start(&self, env: String, spec: EngineSpec) -> Result<EngineHandle, Error> {
+        let _start = self.starts.lock().await;
         if self.entries.lock().unwrap().contains_key(&env) {
             return Err(Error::new(
                 ErrorCode::Conflict,
@@ -166,7 +221,14 @@ impl ProxyEngine for EngineBackend {
             listen: spec.listen,
         };
         let receipt = receipt_of(&spec);
-        self.entries.lock().unwrap().insert(
+        let mut entries = self.entries.lock().unwrap();
+        if entries.contains_key(&env) {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                format!("engine for environment {env:?} is already registered; stop it first"),
+            ));
+        }
+        entries.insert(
             env,
             Entry {
                 engine: Some(engine),
@@ -174,6 +236,7 @@ impl ProxyEngine for EngineBackend {
                 trajectory_pump,
                 receipt: Mutex::new(receipt),
                 injected: None,
+                stopping: false,
             },
         );
         Ok(handle)
@@ -203,8 +266,10 @@ impl ProxyEngine for EngineBackend {
             return false;
         };
         if let Some(engine) = entry.engine.take() {
-            // stop 内部 join 引擎线程：返回即监听已释放、端口重新可用。
-            engine.stop();
+            // 超时保留活实例与 join handle，不能把它误报成已停止的 failed。
+            if engine.stop().is_err() {
+                entry.engine = Some(engine);
+            }
         }
         entry.injected = Some(format!("injected failure: {reason}"));
         true
@@ -280,19 +345,7 @@ impl ProxyEngine for EngineBackend {
     }
 
     async fn stop(&self, handle: &EngineHandle) -> Result<(), Error> {
-        let entry = self.entries.lock().unwrap().remove(&handle.env);
-        match entry {
-            Some(entry) => {
-                if let Some(engine) = entry.engine {
-                    engine.stop();
-                }
-                Ok(())
-            }
-            None => Err(Error::new(
-                ErrorCode::NotFound,
-                format!("no engine registered for environment {:?}", handle.env),
-            )),
-        }
+        self.stop_within(handle, SHUTDOWN_JOIN_TIMEOUT).await
     }
 
     fn report(&self, handle: &EngineHandle) -> EngineReport {
@@ -352,5 +405,90 @@ impl std::fmt::Debug for EngineBackend {
                 &self.entries.lock().unwrap().keys().collect::<Vec<_>>(),
             )
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EngineSpec, Listen, ProxyEngine};
+    use std::net::{IpAddr, Ipv4Addr};
+
+    fn spec(port: u16) -> EngineSpec {
+        EngineSpec {
+            listen: Listen::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port),
+            insecure_hosts: Vec::new(),
+            mitm_hosts: Vec::new(),
+            proxy_user: None,
+            proxy_password: None,
+            upstream: None,
+            rules_text: None,
+            rules_source: None,
+            log: None,
+            trajectory: None,
+            capture: false,
+            capture_budget: 0,
+        }
+    }
+
+    /// 超时不移除 Entry、不把状态改成 stopped；重试才真正收尾。
+    #[tokio::test]
+    async fn stop_timeout_keeps_entry_and_retry_succeeds() {
+        let dir =
+            std::env::temp_dir().join(format!("envboard-stop-timeout-{}", std::process::id()));
+        let (ca, _) = crate::ca::SharedCa::load_or_create(&dir).unwrap();
+        let backend = EngineBackend::new(CaStore::new(ca));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let handle = backend
+            .start("stop-timeout".to_string(), spec(port))
+            .await
+            .unwrap();
+
+        // 换上一条确定不会自己退出的线程，把 stop 超时做成确定性事件。
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let stalled = std::thread::spawn(move || {
+            let _ = wait.recv();
+        });
+        let old = backend
+            .entries
+            .lock()
+            .unwrap()
+            .get("stop-timeout")
+            .and_then(|entry| entry.engine.as_ref())
+            .expect("entry retained")
+            .replace_join_for_test(stalled);
+        drop(old); // 原引擎线程仍由 shutdown 信号收尾，不在这里 join。
+
+        let error = backend
+            .stop_within(&handle, std::time::Duration::from_millis(5))
+            .await
+            .expect_err("a stalled thread must not be reported as stopped");
+        assert_eq!(error.code, ErrorCode::InternalError);
+        assert_ne!(
+            backend.report(&handle).state,
+            InstanceState::Stopped,
+            "a failed stop must not be reported as stopped"
+        );
+        // Entry 保留 => 同名 start 仍冲突，实例可重试。
+        let conflict = backend
+            .start("stop-timeout".to_string(), spec(port))
+            .await
+            .expect_err("entry must survive a failed stop");
+        assert_eq!(conflict.code, ErrorCode::Conflict);
+
+        release.send(()).unwrap();
+        backend
+            .stop_within(&handle, std::time::Duration::from_secs(2))
+            .await
+            .expect("retry after the thread exits succeeds");
+        assert_eq!(backend.report(&handle).state, InstanceState::Stopped);
+        let missing = backend
+            .stop_within(&handle, std::time::Duration::from_millis(5))
+            .await
+            .expect_err("entry removed after success");
+        assert_eq!(missing.code, ErrorCode::NotFound);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

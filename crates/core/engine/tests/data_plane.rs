@@ -35,6 +35,11 @@ async fn free_port() -> u16 {
 
 /// 迷你 echo 上游（明文或自签 TLS），一问一答后关闭。
 async fn spawn_echo(tls_mode: bool) -> u16 {
+    spawn_sized_echo(tls_mode, 0).await
+}
+
+/// size=0 走 echo；非零返回固定长度正文，用于大响应回归。
+async fn spawn_sized_echo(tls_mode: bool, size: usize) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let acceptor = if tls_mode {
@@ -67,10 +72,16 @@ async fn spawn_echo(tls_mode: bool) -> u16 {
             tokio::spawn(async move {
                 if let Some(acceptor) = &acceptor {
                     if let Ok(tls) = acceptor.accept(tcp).await {
-                        serve_echo(tls).await;
+                        if size == 0 {
+                            serve_echo(tls).await
+                        } else {
+                            serve_sized(tls, size).await
+                        }
                     }
-                } else {
+                } else if size == 0 {
                     serve_echo(tcp).await;
+                } else {
+                    serve_sized(tcp, size).await;
                 }
             });
         }
@@ -105,6 +116,25 @@ async fn serve_echo<S: AsyncRead + AsyncWrite + Unpin>(mut io: S) {
         true,
     )
     .await;
+    let _ = io.shutdown().await;
+}
+
+async fn serve_sized<S: AsyncRead + AsyncWrite + Unpin>(mut io: S, size: usize) {
+    let mut reader = BufReader::new(&mut io);
+    if http::read_head(&mut reader).await.ok().flatten().is_none() {
+        return;
+    }
+    drop(reader);
+    let body = vec![b'x'; size];
+    let _ = io
+        .write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nContent-Type: text/plain\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .await;
+    let _ = io.write_all(&body).await;
     let _ = io.shutdown().await;
 }
 
@@ -280,7 +310,7 @@ async fn rule_hit_200_and_miss_502() {
     )
     .await;
     assert_eq!(status, 502, "uncovered + unresolvable must be 502");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -332,7 +362,7 @@ async fn auth_gate_returns_407_and_admits_with_credentials() {
     // CONNECT 走同一道门。
     let (established, _, _) = connect_get(proxy, &format!("svc.test:{origin}"), None, &ca).await;
     assert_eq!(established, 407, "CONNECT without credentials must 407");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -371,7 +401,7 @@ async fn insecure_hosts_control_flips_without_restart() {
 
     let (_, status, body) = connect_get(proxy, &format!("upstream.test:{origin}"), None, &ca).await;
     assert_eq!(status, 200, "after hot add: {body}");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -397,7 +427,49 @@ async fn port_conflict_is_detected_without_try_bind() {
         EngineState::PortConflict { port: proxy },
         "{status:?}"
     );
-    first.stop();
+    first.stop().expect("first engine stops cleanly");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn large_responses_stream_for_both_plain_http_and_mitm() {
+    // 同一引擎、同一 exchange：两种流量形态都必须越过 1 KiB 缓冲阈值，
+    // 且客户端收到完整固定长度正文（不是只转发预览或把前缀重复）。
+    let size = 256 * 1024;
+    let plain_origin = spawn_sized_echo(false, size).await;
+    let tls_origin = spawn_sized_echo(true, size).await;
+    let dir = temp("large-response");
+    let (ca, _) = SharedCa::load_or_create(&dir).unwrap();
+    let proxy = free_port().await;
+    let mut cfg = localhost_config(proxy);
+    cfg.rules_text = Some("127.0.0.1 plain.test\n127.0.0.1 tls.test".to_string());
+    cfg.insecure_hosts = vec!["tls.test".to_string()];
+    cfg.max_buffered_body = Some(1024);
+    let engine = start_engine(cfg, ca.clone()).await;
+
+    let (status, body, response) = absolute_get(
+        proxy,
+        &format!("http://plain.test:{plain_origin}/large"),
+        "plain.test",
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body.len(), size);
+    assert!(body.bytes().all(|byte| byte == b'x'));
+    assert_eq!(
+        response.header("content-length"),
+        Some(size.to_string().as_str())
+    );
+
+    let (established, status, body) =
+        connect_get(proxy, &format!("tls.test:{tls_origin}"), None, &ca).await;
+    assert_eq!(established, 200);
+    assert_eq!(status, 200);
+    assert_eq!(body.len(), size);
+    assert!(body.bytes().all(|byte| byte == b'x'));
+
+    engine.stop().unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -447,7 +519,7 @@ async fn tunnel_keepalive_serves_sequential_requests() {
         .unwrap();
         assert!(String::from_utf8_lossy(&body).contains("path=/ka"));
     }
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -534,7 +606,7 @@ async fn mitm_allowlist_decrypts_only_listed_hosts() {
     assert_eq!(established, 200, "with CONNECT credentials: {body}");
     assert!(body.contains("path=/blind"), "{body}");
 
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -547,7 +619,7 @@ async fn listen_is_a_stop_time_field_for_hot_update() {
     let moved = localhost_config(proxy + 1);
     let error = engine.apply_config(moved).unwrap_err();
     assert!(error.message.contains("stop-time"), "{}", error.message);
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -736,7 +808,7 @@ async fn tls_traffic_tunnels_through_the_chained_proxy() {
     assert_eq!(established, 200, "chained proxy must admit the tunnel");
     assert_eq!(status, 200, "tunneled request must be served: {body}");
     assert!(body.contains("path=/hello"), "{body}");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -758,7 +830,7 @@ async fn chained_proxy_refusal_becomes_502_with_the_status() {
         body.contains("refused CONNECT with 403"),
         "error must name the proxy's answer: {body}"
     );
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -784,7 +856,7 @@ async fn missing_upstream_credentials_surface_the_407() {
         body.contains("refused CONNECT with 407"),
         "missing credentials must be actionable: {body}"
     );
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -809,7 +881,7 @@ async fn plain_http_forwards_as_absolute_uri_through_the_chained_proxy() {
     assert_eq!(status, 200, "chained plain http must be served: {body}");
     assert!(body.contains("path=/x"), "{body}");
     assert!(body.contains("host=svc.test"), "Host 头不被改写: {body}");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -841,7 +913,7 @@ async fn plain_http_through_authed_chained_proxy_carries_the_credentials() {
         "authed chained plain http must be served, not 407: {body}"
     );
     assert!(body.contains("path=/x"), "{body}");
-    engine.stop();
+    engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }
 

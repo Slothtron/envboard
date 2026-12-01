@@ -256,6 +256,28 @@ pub fn encode_body(body: &[u8]) -> RecordBody {
     }
 }
 
+/// 响应记录：未截断时保留既有 utf8/base64 形状；截断时保留有界前缀并明确标记。
+///
+/// `size` 始终是真实总字节数，`content` 的 UTF-8 长度不是正文大小。截断内容统一
+/// 展示为 UTF-8（无效字节按 lossy 转换），避免在 base64 串后拼标记破坏其可解码性。
+/// 不新增协议字段，旧 RecordBody::Present 消费方仍能读出 size 与预览文本。
+pub fn encode_response_body(preview: &[u8], total: u64, truncated: bool) -> RecordBody {
+    if !truncated && preview.len() <= CAPTURE_BODY_LIMIT {
+        return encode_body(preview);
+    }
+    let preview = &preview[..preview.len().min(CAPTURE_BODY_LIMIT)];
+    let mut content = String::from_utf8_lossy(preview).into_owned();
+    content.push_str(&format!(
+        "\n\n[truncated: showing first {} of {total} bytes]",
+        preview.len()
+    ));
+    RecordBody::Present {
+        encoding: "utf8".to_owned(),
+        size: total,
+        content,
+    }
+}
+
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn b64(data: &[u8]) -> String {
@@ -480,6 +502,35 @@ mod tests {
             serde_json::to_value(&omitted).unwrap(),
             serde_json::json!({"omitted": true, "size": CAPTURE_BODY_LIMIT + 1})
         );
+    }
+
+    #[test]
+    fn response_preview_keeps_total_size_and_marks_truncation() {
+        let full = encode_response_body(b"hello", 5, false);
+        assert_eq!(full.text(), Some("hello"));
+        assert!(!full.is_base64());
+        assert!(!full.is_omitted());
+
+        let truncated = encode_response_body(b"hello", 10_000_000, true);
+        assert_eq!(truncated.size(), 10_000_000);
+        let text = truncated.text().unwrap();
+        assert!(text.starts_with("hello"));
+        assert!(text.contains("[truncated: showing first 5 of 10000000 bytes]"));
+        // 截断的二进制预览仍能显示，且不会伪装成可解码的 base64。
+        let binary = encode_response_body(&[0xff, 0xfe], 100, true);
+        assert!(!binary.is_base64());
+        assert!(binary.text().unwrap().contains("truncated"));
+        assert!(binary.text().unwrap().len() < 128);
+    }
+
+    #[test]
+    fn response_preview_is_bounded_even_if_caller_exceeds_limit() {
+        let oversized = vec![b'x'; CAPTURE_BODY_LIMIT + 100];
+        let body = encode_response_body(&oversized, oversized.len() as u64 + 1, true);
+        assert_eq!(body.size(), oversized.len() as u64 + 1);
+        let text = body.text().unwrap();
+        assert!(text.len() > CAPTURE_BODY_LIMIT && text.len() < CAPTURE_BODY_LIMIT + 128);
+        assert!(text.ends_with("bytes]"));
     }
 
     /// 一条结构完整的记录（字段名照记录契约；正文故意给一大段）。

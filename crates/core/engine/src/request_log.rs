@@ -17,7 +17,8 @@ pub struct LogRecord {
     pub path: String,
     pub status: u16,
     pub request_bytes: usize,
-    pub response_bytes: usize,
+    /// u64：流式响应不物化正文，32 位宿主也不能截断真实总长度。
+    pub response_bytes: u64,
     pub duration_ms: u64,
     /// 连接目标被 hosts 规则改写（resolved_addr 从 None 变为 Some）。
     pub rewritten: bool,

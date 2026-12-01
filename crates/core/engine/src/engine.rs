@@ -40,8 +40,12 @@ use envboard_events::DataEvent;
 
 /// 读一个头（含保活等待）的上限：空闲连接被超时切断，不占 fd。
 pub const HEAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
-/// 体读取上限（缓冲语义下的整体超时）。
+/// 请求体读取的整体超时（有界缓冲，不给慢速请求无限占用连接）。
 pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// 上游响应头读取的空闲超时。
+pub const RESPONSE_HEAD_TIMEOUT: Duration = Duration::from_secs(120);
+/// 上游响应每次读取 / 客户端每次写出的空闲超时（流式正文不设总时长上限）。
+pub const RESPONSE_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// 上游 TCP 连接超时。
 pub const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 上游 TLS 握手超时。
@@ -252,6 +256,15 @@ impl EngineInstance {
         self.shared.clone()
     }
 
+    /// 仅测试：换成一条受控的线程，用来确定性地模拟 stop 超时。
+    #[cfg(test)]
+    pub(crate) fn replace_join_for_test(
+        &self,
+        join: std::thread::JoinHandle<()>,
+    ) -> Option<std::thread::JoinHandle<()>> {
+        self.join.lock().unwrap().replace(join)
+    }
+
     /// 等实例离开 starting（绑定成功或冲突/失败都是"定态"）。
     pub fn wait_until_settled(&self, within: Duration) -> EngineStatus {
         let deadline = std::time::Instant::now() + within;
@@ -266,25 +279,23 @@ impl EngineInstance {
         }
     }
 
-    /// 优雅停止：关监听、置 stopped；在途连接随线程退出被回收。幂等。
-    pub fn stop(&self) {
+    /// 优雅停止：关监听并等待线程真正退出，正常退出后才置 stopped。
+    /// 超时返回 Err 且保留 join handle，可重试；已成功停止后重复调用幂等成功。
+    pub fn stop(&self) -> Result<(), Error> {
+        self.stop_within(SHUTDOWN_JOIN_TIMEOUT)
+    }
+
+    pub(crate) fn stop_within(&self, within: Duration) -> Result<(), Error> {
         let _ = self.shared.shutdown.send(true);
-        {
-            let mut status = self.shared.status.lock().unwrap();
-            if matches!(
-                status.state,
-                EngineState::Starting | EngineState::Running | EngineState::Unhealthy { .. }
-            ) {
-                status.state = EngineState::Stopped;
-            }
-        }
         let join = self.join.lock().unwrap().take();
-        if let Some(join) = join {
-            let start = std::time::Instant::now();
-            while !join.is_finished() && start.elapsed() < SHUTDOWN_JOIN_TIMEOUT {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+        let Some(join) = join else {
+            return Ok(());
+        };
+        let (result, retry) = finish_stop(join, &self.shared.shutdown, &self.shared.status, within);
+        if let Some(join) = retry {
+            *self.join.lock().unwrap() = Some(join);
         }
+        result
     }
 }
 
@@ -308,6 +319,43 @@ fn set_state(shared: &Shared, state: EngineState, last_error: Option<String>) {
     let mut status = shared.status.lock().unwrap();
     status.state = state;
     status.last_error = last_error;
+}
+
+/// 等待线程退出；超时时把 join handle 原样交回调用方，绝不假装停止成功。
+fn finish_stop(
+    join: std::thread::JoinHandle<()>,
+    shutdown: &watch::Sender<bool>,
+    status: &Mutex<EngineStatus>,
+    within: Duration,
+) -> (Result<(), Error>, Option<std::thread::JoinHandle<()>>) {
+    let _ = shutdown.send(true);
+    let start = std::time::Instant::now();
+    while !join.is_finished() && start.elapsed() < within {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    if !join.is_finished() {
+        return (
+            Err(Error::new(
+                ErrorCode::InternalError,
+                format!(
+                    "engine stop timed out after {} ms; instance retained for retry",
+                    within.as_millis()
+                ),
+            )),
+            Some(join),
+        );
+    }
+    let result = match join.join() {
+        Ok(()) => {
+            status.lock().unwrap().state = EngineState::Stopped;
+            Ok(())
+        }
+        Err(_) => Err(Error::new(
+            ErrorCode::InternalError,
+            "engine thread panicked while stopping".to_string(),
+        )),
+    };
+    (result, None)
 }
 
 fn run_thread(shared: Arc<Shared>) {
@@ -752,6 +800,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
             bytes: request_body.len() as u64,
         });
     }
+    let close_after: bool;
     let upstream = match connect_upstream(shared, &target, origin.with_tls).await {
         Err(fault) => {
             return fail(
@@ -792,11 +841,21 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
     match exchange(
         io,
         upstream,
-        &head,
-        &method,
-        &upstream_path,
-        &request_body,
-        chained_auth,
+        ExchangeRequest {
+            head: &head,
+            method: &method,
+            path: &upstream_path,
+            request_body: &request_body,
+            chained_auth,
+            limits: http::ResponseLimits {
+                max_buffered_body: cfg.max_buffered_body,
+                preview_limit: crate::capture::CAPTURE_BODY_LIMIT,
+                timeouts: http::ResponseTimeouts {
+                    head: RESPONSE_HEAD_TIMEOUT,
+                    body_idle: RESPONSE_IDLE_TIMEOUT,
+                },
+            },
+        },
     )
     .await
     {
@@ -831,14 +890,20 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
                 &path,
                 101,
                 &request_body,
-                &[],
+                0,
                 &target,
                 seed_addr,
             );
             return Ok(true);
         }
-        Ok(Exchange::Parts(part)) => {
-            let (status, response_headers, response_body) = part;
+        Ok(Exchange::Forwarded(forwarded)) => {
+            let ForwardedResponse {
+                status,
+                headers: response_headers,
+                body: response,
+            } = forwarded;
+            let response_bytes = response.bytes;
+            close_after = response.connection_close;
             if cfg.capture {
                 // 抓包记录存拆分后的 path/query；转发请求行、二级代理、日志与轨迹仍用
                 // 含 query 的原 `path`，行为不变。用 http::Uri 解析，畸形目标降级原样。
@@ -848,9 +913,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
                     session: shared.capture.session_id(),
                     request_id,
                     time: started_ms,
-                    // 上游交换耗时：请求行到达 → 响应体收齐（不含写回客户端）。
-                    // 与终局日志/轨迹的 duration 同起点，终点略早一档 —— 抓包
-                    // 记录写回之前就落，客户端写失败时这条记录仍然成立。
+                    // 包含上游读取与客户端写回；流式转发完成后才形成终局记录。
                     duration_ms: clock.elapsed().as_millis() as u64,
                     request: envboard_protocol::RecordRequest {
                         method: method.clone(),
@@ -871,14 +934,18 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
                     response: Some(envboard_protocol::RecordResponse {
                         status: Some(status),
                         headers: response_headers.clone(),
-                        body: Some(crate::capture::encode_body(&response_body)),
+                        body: Some(crate::capture::encode_response_body(
+                            &response.preview,
+                            response.bytes,
+                            response.truncated,
+                        )),
                     }),
                     error: None,
                 };
                 shared.capture.push(
                     request_id,
                     std::sync::Arc::new(record),
-                    request_body.len() + response_body.len() + 512,
+                    request_body.len() + response.preview.len() + 512,
                 );
                 shared.trajectory.record(DataEvent::Custom {
                     kind: "capture/saved".to_string(),
@@ -890,18 +957,9 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
                 recorder.record(DataEvent::ResponseHead {
                     request_id,
                     status,
-                    bytes: response_body.len() as u64,
+                    bytes: response_bytes,
                 });
             }
-            let first = format!("HTTP/1.1 {status} {}", reason_for_status(status));
-            http::write_message(
-                io.get_mut(),
-                &first,
-                &response_headers,
-                &response_body,
-                !(100..200).contains(&status),
-            )
-            .await?;
             record(
                 cfg,
                 &shared.trajectory,
@@ -913,13 +971,13 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
                 &path,
                 status,
                 &request_body,
-                &response_body,
+                response_bytes,
                 &target,
                 seed_addr,
             );
         }
     }
-    Ok(!keep_alive)
+    Ok(close_after || !keep_alive)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -934,7 +992,7 @@ fn record(
     path: &str,
     status: u16,
     request_body: &[u8],
-    response_body: &[u8],
+    response_bytes: u64,
     target: &ConnectTarget,
     seed_addr: Option<SocketAddr>,
 ) {
@@ -945,7 +1003,7 @@ fn record(
         path: path.to_string(),
         status,
         request_bytes: request_body.len(),
-        response_bytes: response_body.len(),
+        response_bytes,
         duration_ms: clock.elapsed().as_millis() as u64,
         rewritten: seed_addr != target.resolved_addr,
         insecure: matches!(target.tls_policy, TlsPolicy::Insecure),
@@ -1162,21 +1220,40 @@ fn server_name_for(
 enum Exchange {
     /// 101：透传已结束这条上游连接上的一切事务。
     Tunneled,
-    /// (status, headers, body)
-    Parts((u16, Vec<(String, String)>, Vec<u8>)),
+    /// 响应已写回；保留有界预览与真实字节数供抓包 / 日志使用。
+    Forwarded(ForwardedResponse),
+}
+
+struct ForwardedResponse {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: http::ForwardedBody,
+}
+
+struct ExchangeRequest<'a> {
+    head: &'a Message,
+    method: &'a str,
+    path: &'a str,
+    request_body: &'a [u8],
+    /// 明文 http 经带鉴权的二级代理时注入的出向凭据。
+    chained_auth: Option<&'a ProxyAuth>,
+    limits: http::ResponseLimits,
 }
 
 /// 一问一答的转发内核（外层 serve_request 负责门禁与终局记录）。
-/// `chained_auth`：明文 http 经带鉴权的二级代理时注入的出向凭据。
 async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
     io: &mut BufReader<W>,
     mut upstream: Upstream,
-    head: &Message,
-    method: &str,
-    path: &str,
-    request_body: &[u8],
-    chained_auth: Option<&ProxyAuth>,
+    request: ExchangeRequest<'_>,
 ) -> Result<Exchange, String> {
+    let ExchangeRequest {
+        head,
+        method,
+        path,
+        request_body,
+        chained_auth,
+        limits,
+    } = request;
     let first = format!("{method} {path} HTTP/1.1");
     let mut headers = http::forward_request_headers(head);
     if let Some(auth) = chained_auth {
@@ -1196,17 +1273,12 @@ async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
         .map_err(|e| format!("upstream write failed: {}", e.reason()))?;
 
     let mut reader = BufReader::new(&mut upstream);
-    let response = match http::read_head(&mut reader).await {
+    let response = match http::read_response_head(&mut reader, limits.timeouts.head).await {
         Err(error) => return Err(format!("upstream response head: {}", error.reason())),
         Ok(None) => return Err("upstream closed without a response".to_string()),
         Ok(Some(response)) => response,
     };
     let status = response.status().unwrap_or(505);
-    let framing = http::response_framing(method, status, &response);
-    let body = http::read_body(&mut reader, framing, usize::MAX)
-        .await
-        .map_err(|e| format!("upstream response body: {}", e.reason()))?;
-    std::mem::drop(reader);
 
     if status == 101 && head.is_upgrade_request() {
         // 先冲掉客户端读侧已缓冲的 WS 帧，写出 101，再裸字节互抄。
@@ -1215,18 +1287,21 @@ async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
             let _ = upstream.write_all(&pending).await;
         }
         let headers = http::forward_response_headers(&response);
-        http::write_message(io.get_mut(), &response.first, &headers, &body, false)
+        http::write_message(io.get_mut(), &response.first, &headers, &[], false)
             .await
             .map_err(|e| format!("client write failed: {}", e.reason()))?;
         let client = io.get_mut();
         let _ = tokio::io::copy_bidirectional(client, &mut upstream).await;
         return Ok(Exchange::Tunneled);
     }
-    Ok(Exchange::Parts((
+    let body = http::forward_response(&mut reader, io.get_mut(), method, status, &response, limits)
+        .await
+        .map_err(|error| format!("response forwarding failed: {}", error.reason()))?;
+    Ok(Exchange::Forwarded(ForwardedResponse {
         status,
-        http::forward_response_headers(&response),
+        headers: http::forward_response_headers(&response),
         body,
-    )))
+    }))
 }
 
 /// 我们自产的错误响应。
@@ -1257,7 +1332,7 @@ async fn write_status<W: AsyncWriteExt + Unpin>(
         .map_err(|e| HttpError::Io(e.to_string()))
 }
 
-fn reason_for_status(status: u16) -> &'static str {
+pub(crate) fn reason_for_status(status: u16) -> &'static str {
     match status {
         101 => "Switching Protocols",
         400 => "Bad Request",
@@ -1269,5 +1344,90 @@ fn reason_for_status(status: u16) -> &'static str {
         502 => "Bad Gateway",
         505 => "HTTP Version Not Supported",
         _ => "Error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ca::{CaStore, SharedCa};
+    use crate::config::EngineConfig;
+    use crate::http::{self, Framing};
+    use crate::trajectory::TrajectoryRecorder;
+    use envboard_protocol::RecordBody;
+    use std::net::{IpAddr, Ipv4Addr};
+    use tokio::io::{AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+
+    /// 大响应只进有界预览，但记录 / 轨迹保留真实总字节数。
+    #[tokio::test]
+    async fn streamed_response_capture_is_previewed_and_marked() {
+        let size = crate::capture::CAPTURE_BODY_LIMIT + 1024;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut reader = BufReader::new(&mut socket);
+            let _ = http::read_head(&mut reader).await;
+            let payload = vec![b'a'; size];
+            let _ = socket
+                .write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n").as_bytes())
+                .await;
+            let _ = socket.write_all(&payload).await;
+        });
+
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_port = proxy_listener.local_addr().unwrap().port();
+        drop(proxy_listener);
+        let dir = std::env::temp_dir().join(format!("envboard-preview-{}", std::process::id()));
+        let (ca, _) = SharedCa::load_or_create(&dir).unwrap();
+        let recorder = Arc::new(TrajectoryRecorder::start(Arc::new(crate::NullLineWriter)));
+        let config = EngineConfig {
+            listen: crate::proxy::Listen::new(IpAddr::V4(Ipv4Addr::LOCALHOST), proxy_port),
+            rules_text: Some("127.0.0.1 capture.test".to_string()),
+            max_buffered_body: Some(1024),
+            capture: true,
+            ..EngineConfig::default()
+        };
+        let engine = EngineInstance::start(config, CaStore::new(ca), recorder, 7).unwrap();
+
+        let mut socket = TcpStream::connect(("127.0.0.1", proxy_port)).await.unwrap();
+        socket
+            .write_all(
+                format!(
+                    "GET http://capture.test:{origin_port}/big HTTP/1.1\r\nHost: capture.test\r\nConnection: close\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut reader = BufReader::new(&mut socket);
+        let response = http::read_head(&mut reader).await.unwrap().unwrap();
+        assert_eq!(response.status(), Some(200));
+        let body = http::read_body(
+            &mut reader,
+            Framing::Length(size as u64),
+            http::MAX_BODY_BYTES,
+        )
+        .await
+        .unwrap();
+        assert_eq!(body.len(), size, "client must receive the complete body");
+
+        let record = loop {
+            let shared = engine.shared_handle();
+            if let Some(record) = shared.capture.get(1) {
+                break record;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        let body = record.response.as_ref().unwrap().body.as_ref().unwrap();
+        assert_eq!(body.size(), size as u64, "真实总长度不能被预览长度替代");
+        assert!(body.text().unwrap().contains("[truncated:"));
+        assert!(matches!(body, RecordBody::Present { .. }));
+        assert!(body.text().unwrap().len() < size, "抓包正文必须有界");
+        engine.stop().unwrap();
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
