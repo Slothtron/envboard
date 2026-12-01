@@ -18,6 +18,7 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 
 use crate::actions::{self, Ctx};
 use crate::brand;
+use crate::feedback::{Channel, Feedback};
 use crate::live;
 use crate::model::{self, Env};
 use crate::pages;
@@ -107,7 +108,7 @@ fn core_line() -> String {
 
 /// 一次轮询：快照（账本代次 + 全量）。代次没变就不动信号 —— 800ms 一拍的
 /// `Signal::set` 会白跑一轮 diff，列表虽然一样也会闪一下。
-/// 失败写进错误槽（状态条会跟着变）；第一次成功清掉它。
+/// 失败只写读取槽（状态条会跟着变）；成功只清读取槽，不动写入或页面错误。
 fn poll_once(cx: Ctx, generation: &std::cell::Cell<u64>, first: bool) {
     apply_snapshot(cx, generation, service::snapshot(), first);
 }
@@ -128,6 +129,8 @@ fn apply_snapshot(
 ) {
     match snapshot {
         Ok((cursor, views)) => {
+            // 代次没变也是读成功：必须清读取错误，但不能清写入或页面错误。
+            cx.feedback.update(|feedback| feedback.clear(Channel::Read));
             if !first && cursor == generation.get() {
                 return;
             }
@@ -141,12 +144,10 @@ fn apply_snapshot(
                 cx.selected.set(None);
             }
             cx.envs.set(envs);
-            cx.error.set(None);
         }
         Err(error) => {
-            cx.error_title.set("数据面读取失败");
-            cx.error
-                .set(Some(format!("{} · {}", error.code.as_str(), error.message)));
+            cx.feedback
+                .update(|feedback| feedback.set(Channel::Read, "数据面读取失败", error));
         }
     }
 }
@@ -179,8 +180,7 @@ pub fn App() -> impl IntoElement {
         None
     });
     let drawer = signal(drawer_from_env());
-    let error = signal(None::<String>);
-    let error_title = signal("操作未生效");
+    let feedback = signal(Feedback::default());
     let toast = signal(None::<String>);
     let ca = signal(None::<model::Ca>);
     let ca_missing = signal(false);
@@ -201,8 +201,7 @@ pub fn App() -> impl IntoElement {
 
     let cx = Ctx {
         envs,
-        error,
-        error_title,
+        feedback,
         toast,
         selected,
         drawer,
@@ -231,9 +230,14 @@ pub fn App() -> impl IntoElement {
     if !synthetic {
         // 没有宿主时界面不许假装“已连接”：把启动失败的那句话直接放进错误槽。
         if service::service().is_none() {
-            error_title.set("宿主启动失败");
             let line = service::boot_error().unwrap_or("宿主未启动");
-            error.set(Some(line.to_owned()));
+            feedback.update(|feedback| {
+                feedback.set(
+                    Channel::Connection,
+                    "宿主启动失败",
+                    envboard_engine::Error::internal_error(line),
+                );
+            });
         }
     }
 
@@ -332,7 +336,13 @@ fn env_sync(cx: Ctx) -> impl IntoElement {
             timer(std::time::Duration::from_millis(live::SNAPSHOT_FALLBACK_MS)).await;
             match background(async { service::snapshot() }).await {
                 Ok(snap) => poll_snapshot(cx, &generation, snap),
-                Err(error) => cx.error.set(Some(format!("轮询任务失败：{error}"))),
+                Err(error) => cx.feedback.update(|feedback| {
+                    feedback.set(
+                        Channel::Read,
+                        "数据面读取失败",
+                        envboard_engine::Error::internal_error(format!("轮询任务失败：{error}")),
+                    );
+                }),
             }
         }
     });
@@ -423,7 +433,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .border_1()
                 .border_color(t::control_stroke)
                 .child(view().w(px(5.0)).h(px(5.0)).rounded(px(2.5)).bg(move || {
-                    if cx.error.get().is_some() {
+                    if cx.feedback.get().connection.is_some() {
                         t::caution()
                     } else {
                         t::success()
@@ -432,7 +442,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .child(ui::spacer(5.0))
                 .child(
                     text(move || {
-                        if cx.error.get().is_some() {
+                        if cx.feedback.get().connection.is_some() {
                             "连接异常"
                         } else {
                             "已连接"
@@ -491,7 +501,7 @@ fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
         ))
         .child(view().flex_1())
         .child(
-            text("数据面 IPC 直调 AdminService · 不起监听端口")
+            text("进程内直调 AdminService · 无 IPC 通道")
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
                 .text_color(t::ink_tertiary),
@@ -541,29 +551,25 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(view().flex_1())
         .child(
             text(move || {
-                if page.get() != 0 {
-                    return match cx.error.get() {
-                        Some(line) => line,
-                        None => {
-                            let trusted = cx.ca.get().is_some_and(|ca| ca.trusted());
-                            if trusted {
-                                "证书已导入当前用户 ROOT 存储"
-                            } else {
-                                "证书未导入：本机 HTTPS 会报不受信任"
-                            }
-                            .to_owned()
-                        }
-                    };
+                if let Some(notice) = cx.feedback.get().active(page.get() != 0) {
+                    return notice.line();
                 }
-                match cx.error.get() {
-                    Some(line) => line,
-                    None => model::attention_line(&cx.envs.get()),
+                if page.get() != 0 {
+                    let trusted = cx.ca.get().is_some_and(|ca| ca.trusted());
+                    if trusted {
+                        "证书已导入当前用户 ROOT 存储"
+                    } else {
+                        "证书未导入：本机 HTTPS 会报不受信任"
+                    }
+                    .to_owned()
+                } else {
+                    model::attention_line(&cx.envs.get())
                 }
             })
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(move || {
-                if cx.error.get().is_some() {
+                if cx.feedback.get().active(page.get() != 0).is_some() {
                     t::critical()
                 } else if page.get() == 0 {
                     t::caution_ink()
@@ -578,7 +584,7 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(
             text(move || {
                 if page.get() == 0 {
-                    "宿主 IPC · 无监听端口".to_owned()
+                    "进程内数据面 · 无监听端口".to_owned()
                 } else {
                     cx.ca
                         .get()

@@ -1042,7 +1042,7 @@ fn open_detail(cap: Cap, request_id: u64) {
             Ok(Ok(None)) => {
                 cap.selected.set(None);
                 cap.detail.set(None);
-                actions::fail(
+                actions::fail_page(
                     cap.ctx,
                     envboard_engine::Error::internal_error("这条记录已不在缓冲里（可能已被淘汰）"),
                 );
@@ -1050,12 +1050,12 @@ fn open_detail(cap: Cap, request_id: u64) {
             Ok(Err(error)) => {
                 cap.selected.set(None);
                 cap.detail.set(None);
-                actions::fail(cap.ctx, error);
+                actions::fail_page(cap.ctx, error);
             }
             Err(_) => {
                 cap.selected.set(None);
                 cap.detail.set(None);
-                actions::fail(
+                actions::fail_page(
                     cap.ctx,
                     envboard_engine::Error::internal_error("读取详情失败：回传通道已断开"),
                 );

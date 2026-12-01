@@ -2,19 +2,21 @@
 //!
 //! 三层不是三种样式，而是三种**距离**：
 //!
-//! - **行内**（`Ctx::error` → 表格上方的告警条）：用户刚点的那一下失败了，
-//!   条上写清哪一步、为什么，带「关闭」；它留在原地，直到用户自己消掉或下一次成功；
-//! - **状态条**（`Ctx::error` 同时进 `status_bar` 中段）：一次都没点也能看见
-//!   “宿主连不上”这类持续故障，不会被抽屉或滚动藏起来；
+//! - **行内**（页面自己的提示位）：用户刚点的那一下失败了，条上写清哪一步、为什么；
+//! - **状态条**（`Ctx::feedback` → `status_bar` 中段）：常驻、跨页可见，
+//!   不会被抽屉或滚动藏起来；
 //! - **轻提示**（`Ctx::toast`）：成功路径的确认，3.2 秒自己走，不占版面。
 //!
-//! 写操作一律「先算结论、再刷一次列表」：不依赖轮询的下一拍，点完立刻看到结果。
+//! 连接、读取、写入、页面错误各占一个通道。失败不再另弹 toast，成功也只清
+//! 对应通道：轮询成功不能证明上一次写入成功。写操作一律「先算结论、再刷一次
+//! 列表」：不依赖轮询的下一拍，点完立刻看到结果。
 
 use std::time::Duration;
 
 use envboard_engine::Error;
 use nsh_core::prelude::*;
 
+use crate::feedback::{Channel, Feedback, Notice};
 use crate::model::{self, Env, Health};
 use crate::prefs::{self, ThemeChoice};
 use crate::service;
@@ -24,10 +26,8 @@ use crate::service;
 #[derive(Clone, Copy)]
 pub struct Ctx {
     pub envs: Signal<Vec<Env>>,
-    pub error: Signal<Option<String>>,
-    /// 错误条的标题：写操作失败、读快照失败、宿主没起来是三种不同的事，
-    /// 标题说清是哪一种，正文（`code · message`）才有落点。
-    pub error_title: Signal<&'static str>,
+    /// 四通道反馈：标题与完整错误信封存在各自槽里，不共用「有错」布尔值。
+    pub feedback: Signal<Feedback>,
     pub toast: Signal<Option<String>>,
     pub selected: Signal<Option<String>>,
     pub drawer: Signal<bool>,
@@ -47,6 +47,27 @@ pub struct Ctx {
     pub close_to_tray: Signal<bool>,
 }
 
+impl Ctx {
+    /// 页面行内条与状态条共用同一选择规则；关闭时只清当前可见的那一条。
+    pub fn inline_notice(&self, on_cert_page: bool) -> Option<(Channel, Notice)> {
+        self.feedback
+            .get()
+            .active_channel(on_cert_page)
+            .map(|(channel, notice)| (channel, notice.clone()))
+    }
+
+    pub fn dismiss_inline(&self, on_cert_page: bool) {
+        let channel = self
+            .feedback
+            .get()
+            .active_channel(on_cert_page)
+            .map(|(channel, _)| channel);
+        if let Some(channel) = channel {
+            self.feedback.update(|feedback| feedback.clear(channel));
+        }
+    }
+}
+
 /// 轻提示自动消失：每次显示都起一个定时器，到点只清掉**自己那次**写进去的值
 /// （期间用户又触发一条提示，就不该被前一条的定时器抹掉）。
 fn auto_dismiss(cx: Ctx, text: String) {
@@ -59,29 +80,43 @@ fn auto_dismiss(cx: Ctx, text: String) {
 }
 
 pub fn succeed(cx: Ctx, text: impl Into<String>) {
-    cx.error.set(None);
+    cx.feedback
+        .update(|feedback| feedback.clear(Channel::Write));
     let text = text.into();
     cx.toast.set(Some(text.clone()));
     auto_dismiss(cx, text);
 }
 
-/// 一个错误只在这一处翻译成两层文案：行内条要短（`code · message`），
-/// 状态条要更短（message），轻提示不再重复——三层里只响两层，避免同一件事说三遍。
+/// 写失败的唯一翻译入口。保留错误信封（含 `field`），只落状态条，不再弹 toast；
+/// 回传通道断开属于这次写入没送达，不是宿主连接异常。
 pub fn fail(cx: Ctx, error: Error) -> String {
-    let line = format!("{} · {}", error.code.as_str(), error.message);
-    cx.error_title.set("操作未生效");
-    cx.error.set(Some(line.clone()));
-    cx.toast.set(Some(line.clone()));
-    auto_dismiss(cx, line.clone());
-    line
+    fail_in(cx, Channel::Write, "操作未生效", error)
+}
+
+/// 页面自己的读取失败，不与全局列表读取或写入共用错误槽。
+pub fn fail_page(cx: Ctx, error: Error) -> String {
+    fail_in(cx, Channel::Page, "页面读取失败", error)
+}
+
+fn fail_in(cx: Ctx, channel: Channel, title: &'static str, error: Error) -> String {
+    cx.feedback
+        .update(|feedback| feedback.set(channel, title, error));
+    cx.feedback
+        .get()
+        .channel(channel)
+        .map(|notice| notice.line())
+        .unwrap_or_default()
 }
 
 /// 读一次列表。同步（管理器内存态），在本进程里就是一次借用，不阻塞引擎线程。
 pub fn refresh(cx: Ctx) {
     match service::list() {
-        Ok(views) => cx.envs.set(views.into_iter().map(Env::from_view).collect()),
+        Ok(views) => {
+            cx.envs.set(views.into_iter().map(Env::from_view).collect());
+            cx.feedback.update(|feedback| feedback.clear(Channel::Read));
+        }
         Err(error) => {
-            fail(cx, error);
+            fail_in(cx, Channel::Read, "数据面读取失败", error);
         }
     }
 }
@@ -104,7 +139,7 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, error);
                     }
                     Err(_) => {
-                        cx.error.set(Some("停止失败：回传通道已断开".to_owned()));
+                        fail(cx, Error::internal_error("停止失败：回传通道已断开"));
                     }
                 }
             });
@@ -121,7 +156,7 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, error);
                     }
                     Err(_) => {
-                        cx.error.set(Some("启动失败：回传通道已断开".to_owned()));
+                        fail(cx, Error::internal_error("启动失败：回传通道已断开"));
                     }
                 }
             });
@@ -199,7 +234,7 @@ pub fn copy_proxy(cx: Ctx, command: String) {
 /// 刷新按钮的失败也要落进错误槽：`refresh()` 自己会写，这里只补一个成功的轻提示。
 pub fn refresh_now(cx: Ctx) {
     refresh(cx);
-    if cx.error.get().is_none() {
+    if cx.feedback.get().channel(Channel::Read).is_none() {
         succeed(cx, "已刷新");
     }
 }
@@ -240,13 +275,13 @@ pub fn set_close_to_tray(cx: Ctx, on: bool) {
 /// 读一屏证书数据。**放到工作线程**：`trust()` 是 Win32 证书存储探测，
 /// 压在渲染线程上会让切到证书页的那一帧掉速。
 ///
-/// 读失败与“没有 CA”都只置 `ca_missing`，**不写错误槽** —— 证书页自己有一条
-/// 「不可用 + 重试」的提示位，比在表格上方弹一条红条更贴切（那里说的事是
-/// “这一页没数据”，不是“你刚才点的操作失败了”）。
+/// 读失败与“没有 CA”都置 `ca_missing`，页面自己保留「不可用 + 重试」；
+/// 真正读失败再进页面通道，证书页不会把这件事误报成写操作失败。
 pub fn refresh_ca(cx: Ctx) {
     if !service::ca_available() {
         cx.ca.set(None);
         cx.ca_missing.set(true);
+        cx.feedback.update(|feedback| feedback.clear(Channel::Page));
         return;
     }
     spawn(async move {
@@ -254,10 +289,17 @@ pub fn refresh_ca(cx: Ctx) {
             Ok(Ok(ca)) => {
                 cx.ca_missing.set(false);
                 cx.ca.set(Some(ca));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
             }
-            _ => {
+            Ok(Err(error)) => {
                 cx.ca.set(None);
                 cx.ca_missing.set(true);
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                cx.ca.set(None);
+                cx.ca_missing.set(true);
+                fail_page(cx, Error::internal_error("证书页读取失败：回传通道已断开"));
             }
         }
     });
@@ -283,7 +325,7 @@ pub fn install_ca(cx: Ctx) {
                 fail(cx, error);
             }
             Err(_) => {
-                cx.error.set(Some("安装失败：回传通道已断开".to_owned()));
+                fail(cx, Error::internal_error("安装失败：回传通道已断开"));
             }
         }
     });
@@ -311,7 +353,7 @@ pub fn export_har(cx: Ctx, name: String) {
                     fail(cx, error);
                 }
                 Err(_) => {
-                    cx.error.set(Some("导出失败：回传通道已断开".to_owned()));
+                    fail(cx, Error::internal_error("导出失败：回传通道已断开"));
                 }
             }
         });
@@ -353,7 +395,7 @@ fn uninstall_ca(cx: Ctx) {
                     fail(cx, error);
                 }
                 Err(_) => {
-                    cx.error.set(Some("卸载失败：回传通道已断开".to_owned()));
+                    fail(cx, Error::internal_error("卸载失败：回传通道已断开"));
                 }
             }
         })

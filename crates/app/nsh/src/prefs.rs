@@ -9,7 +9,15 @@
 //! 读一律宽容：坏文件、未知值都回落 `None`，永不拦启动；写是原子替换
 //! （临时文件 + rename），半路崩掉不会留下半个 JSON。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 所有偏好写共用一个进程内写门：读—改—写必须是同一个临界区。
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 
 /// 主题三档（`ui.json` 的 `theme` 值，与桌面形态的 `ThemeChoice` 同值）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +87,7 @@ pub fn set_close_to_tray(path: &Path, on: bool) -> std::io::Result<()> {
 }
 
 fn write_key(path: &Path, key: &str, value: serde_json::Value) -> std::io::Result<()> {
+    let _write = WRITE_LOCK.lock().unwrap();
     let mut object = std::fs::read_to_string(path)
         .ok()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -93,9 +102,21 @@ fn write_key(path: &Path, key: &str, value: serde_json::Value) -> std::io::Resul
     }
     let raw = serde_json::to_vec_pretty(&serde_json::Value::Object(object))
         .map_err(std::io::Error::other)?;
-    let tmp: PathBuf = path.with_extension("json.tmp");
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("ui.json");
+    let tmp = path.with_file_name(format!(
+        "{file_name}.{}.{}.tmp",
+        std::process::id(),
+        NEXT_TMP.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&tmp, raw)?;
-    std::fs::rename(&tmp, path)
+    if let Err(error) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// 写 `theme` 并保住文件里其余的键（`window` 等由桌面形态写，不许被这里抹掉）。
@@ -142,6 +163,39 @@ mod tests {
         assert_eq!(theme(&path), Some(ThemeChoice::Dark));
         assert!(raw.contains("\"window\""), "写入时把别的键丢了：{raw}");
         assert!(!dir.join("ui.json.tmp").exists(), "临时文件没清掉");
+    }
+
+    #[test]
+    fn concurrent_writes_keep_both_keys_and_leave_no_temp_files() {
+        let dir = temp_dir("concurrent");
+        let path = dir.join("ui.json");
+        std::fs::write(&path, r#"{"window":{"width":800.0}}"#).unwrap();
+        let mut handles = Vec::new();
+        for index in 0..32 {
+            let path = path.clone();
+            handles.push(std::thread::spawn(move || {
+                if index % 2 == 0 {
+                    set_theme(&path, ThemeChoice::Dark).unwrap();
+                } else {
+                    set_close_to_tray(&path, false).unwrap();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        assert_eq!(theme(&path), Some(ThemeChoice::Dark));
+        assert_eq!(close_to_tray(&path), Some(false));
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"window\""), "并发写把 window 丢了：{raw}");
+        assert!(
+            std::fs::read_dir(&dir).unwrap().all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".tmp")),
+            "并发写留下临时文件"
+        );
     }
 
     #[test]

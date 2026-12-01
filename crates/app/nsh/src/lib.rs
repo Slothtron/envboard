@@ -7,6 +7,7 @@
 mod actions;
 mod brand;
 mod export;
+mod feedback;
 mod model;
 mod pages;
 mod prefs;
