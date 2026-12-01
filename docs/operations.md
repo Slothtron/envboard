@@ -18,7 +18,7 @@ mise run verify-live       # 实机层：引擎直驱（只需 openssl 与 curl�
 | --- | --- | --- |
 | rust | `cargo fmt --check` / `clippy -D warnings` / `check` / `build` / `test --workspace` / `doc` | 编译、lint、单测 + 冒烟（单实例锁、端口分配、reconcile、健康判定、日志轮转、环境编辑热/停机）+ rustdoc 可构建 |
 | contract | `cargo test -p envboard-contract-tests` | **84 个 fixture** 的形状与语义；失败用例钉错误码；能力注册表 ↔ fixture 目录一致 |
-| nsh 界面 | `cargo test -p envboard-nsh --features harness --test golden --offline -- --ignored` | 八张基线逐像素（Anode 座席 2560×1440@125%）；数据面 `--test data_path`：真组合根建→起→停→删一条链 |
+| nsh 界面 | `cargo test -p envboard-nsh --features harness --test golden --offline -- --ignored` | 十张基线逐像素（Anode 座席 2560×1440@125%）；数据面 `--test data_path`：真组合根建→起→停→删一条链 |
 | live | `live_manager` `--ignored` + 座席真机走查 | 引擎直驱（真端口 / 真 TLS）；NSH 全链路（托盘 / 单实例 / 隐藏态 / 退出，工作区 tools/envboard-p3-check/） |
 
 发布物按**默认特征**构建（`harness` 探针不进发布物）。界面侧的验收是

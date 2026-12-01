@@ -1,4 +1,4 @@
-//! 界面 golden：三张基线逐像素守着“改原语不动页面”。
+//! 界面 golden：十张基线逐像素守着“改原语不动页面”。
 //!
 //! 为什么不是 `cargo test` 的常规项：它要真桌面（拉起 exe、等窗口、抓客户区）。
 //! 所以标 `#[ignore]`，由
@@ -14,7 +14,7 @@
 //! - 窗口固定 1280×840 逻辑点，本机 125% → 1618×1060 像素。**换 DPI 或改窗口尺寸
 //!   必须重拍**，尺寸不符会直接失败，不会悄悄放过；
 //! - 抓的是整窗（含 DWM 边框与圆角外黑边），所以边框变化也会被抓到；
-//! - 基线是 `tests/golden/<case>.png`（RGBA8）。裸 BGRA 一张 4.4 MB，三张不进库。
+//! - 基线是 `tests/golden/<case>.png`（RGBA8）。裸 BGRA 一张 4.4 MB，十张不进库。
 
 #![cfg(all(target_os = "windows", feature = "harness"))]
 
@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 /// `PrintWindow(PW_RENDERFULLCONTENT)` 会把它一起拍进来 —— 也就是说
 /// “遮罩有没有盖满、卡片有没有居中”这两件事从此有像素守着。
 /// M5 再补两张抓包页：列表（瘦行 + 两列筛选入口）与详情（美化态正文）。
-const CASES: [(&str, &[(&str, &str)]); 8] = [
+const CASES: [(&str, &[(&str, &str)]); 10] = [
     ("env-light", &[("NG_PAGE", "env")]),
     ("env-dark", &[("NG_PAGE", "env"), ("NG_DARK", "1")]),
     ("drawer-light", &[("NG_PAGE", "env"), ("NG_DRAWER", "1")]),
@@ -48,6 +48,8 @@ const CASES: [(&str, &[(&str, &str)]); 8] = [
         "capture-detail-light",
         &[("NG_PAGE", "capture"), ("NG_CAPTURE_DETAIL", "1")],
     ),
+    ("rules-light", &[("NG_PAGE", "rules")]),
+    ("proxies-light", &[("NG_PAGE", "proxies")]),
 ];
 
 fn golden_dir() -> PathBuf {

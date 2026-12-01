@@ -5,8 +5,7 @@
 //! 建 → 起 → 停 → 删，每一步之后都读一次 `snapshot()` 看它确实变了；
 //! 再补两条错误路径（重名、坏名字），确认信封是 `code` 而不是 panic。
 //!
-//! 状态目录固定在 `%TEMP%\eb-m3-gui`：测试之外还留着，给人工看窗用
-//! （`ENVBOARD_STATE_DIR` 指过去即可看到这三条真数据）。
+//! 状态目录每次测试独立生成，测试结束由 RAII 清理；不碰固定目录，可并行重复运行。
 
 use std::path::PathBuf;
 
@@ -21,16 +20,25 @@ fn named(name: &str) -> EnvCreateReq {
     }
 }
 
-fn state_dir() -> PathBuf {
-    std::env::temp_dir().join("eb-m3-gui")
+static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+struct TempState(PathBuf);
+
+impl TempState {
+    fn path(&self) -> &PathBuf {
+        &self.0
+    }
 }
 
-fn fresh_state_dir() -> PathBuf {
-    let dir = state_dir();
-    if dir.exists() {
-        let _ = std::fs::remove_dir_all(&dir);
+impl Drop for TempState {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
-    dir
+}
+
+fn fresh_state_dir() -> TempState {
+    let seq = NEXT_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    TempState(std::env::temp_dir().join(format!("eb-0.4-data-{}-{seq}", std::process::id())))
 }
 
 #[test]
@@ -42,7 +50,7 @@ fn list_read_write_round_trip() {
         .expect("test runtime");
 
     let prepared = envboard_host::prepare(HostOptions {
-        state_dir: Some(dir.clone()),
+        state_dir: Some(dir.path().clone()),
         app_dir_name: Some("envboard".to_owned()),
         ..HostOptions::default()
     })
@@ -210,16 +218,13 @@ fn list_read_write_round_trip() {
 /// 凭据只进不出：所有 view（单个 / 列表 / 覆盖后的结果）序列化后都不含用户名或密码。
 #[test]
 fn proxy_round_trip_reference_guard_and_no_credential_echo() {
-    let dir = std::env::temp_dir().join("eb-m2-proxies");
-    if dir.exists() {
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+    let dir = fresh_state_dir();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("test runtime");
     let prepared = envboard_host::prepare(HostOptions {
-        state_dir: Some(dir),
+        state_dir: Some(dir.path().clone()),
         app_dir_name: Some("envboard".to_owned()),
         ..HostOptions::default()
     })
