@@ -5,7 +5,7 @@
 # 而 code review 会看到它 —— 这就是把 ui 单独成 crate 的唯一硬理由（ADR-1）。
 [package]
 name = "envboard-ui"
-description = "envboard 设计系统：颜色角色、度量、字号与八个原语"
+description = "envboard 设计系统：颜色角色、度量、字号、原语与表单控件"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

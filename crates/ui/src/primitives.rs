@@ -301,21 +301,7 @@ where
     L: IntoReactive<SharedString> + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
-        .h(px(m::CONTROL_H))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .rounded(px(m::RADIUS))
-        .bg(t::accent)
-        .hover(|s| s.bg(t::accent_hover))
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::on_accent),
-        )
+    crate::forms::button(label, crate::forms::ButtonVariant::Primary, false, on)
 }
 
 pub fn btn_subtle<L, O>(label: L, on: O) -> impl IntoElement
@@ -323,23 +309,7 @@ where
     L: IntoReactive<SharedString> + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
-        .h(px(m::CONTROL_H))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .rounded(px(m::RADIUS))
-        .border_1()
-        .border_color(t::control_stroke)
-        .bg(t::control_fill)
-        .hover(|s| s.bg(t::hover_fill))
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink),
-        )
+    crate::forms::button(label, crate::forms::ButtonVariant::Secondary, false, on)
 }
 
 /// 只当文字看的按钮：操作列、抽屉的 ✕、删除环境。24 高，四周 6 pt 留白刚好能点中。
@@ -366,6 +336,8 @@ where
         .items_center()
         .rounded(px(m::RADIUS))
         .hover(|s| s.bg(t::hover_fill))
+        .active(|s| s.opacity(0.86))
+        .focus_visible(crate::forms::focus_ring)
         .on_press(on)
         .child(
             text(label)
@@ -699,6 +671,7 @@ where
             .child(
                 view()
                     .w(px(width))
+                    .max_h(relative(0.9))
                     .flex_col()
                     // 对话框的卡片必须是**实色**：`card()` 是 0.8 的半透明面（页面上的
                     // 卡片压在 `page()` 上正好透一点底色），压在遮罩上就会把底下的表格
@@ -712,6 +685,7 @@ where
                         view()
                             .h(px(m::BAR_H))
                             .w_full()
+                            .flex_shrink_0()
                             .px(px(16.0))
                             .flex_row()
                             .items_center()
@@ -731,11 +705,19 @@ where
                                     .text_color(t::ink_tertiary),
                             ),
                     )
-                    .child(view().w_full().p(px(16.0)).flex_col().children(body))
+                    .child(
+                        scroll()
+                            .w_full()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .max_h(px(m::DIALOG_BODY_MAX_H))
+                            .child(view().w_full().p(px(16.0)).flex_col().children(body)),
+                    )
                     .child(
                         view()
                             .h(px(m::BAR_H))
                             .w_full()
+                            .flex_shrink_0()
                             .px(px(16.0))
                             .flex_row()
                             .items_center()
@@ -757,19 +739,5 @@ where
     L: IntoReactive<SharedString> + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
-        .h(px(m::CONTROL_H))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .rounded(px(m::RADIUS))
-        .bg(t::critical)
-        .hover(|s| s.bg(t::critical_hover))
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::on_accent),
-        )
+    crate::forms::button(label, crate::forms::ButtonVariant::Destructive, false, on)
 }

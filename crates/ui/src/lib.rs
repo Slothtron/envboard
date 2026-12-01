@@ -1,4 +1,4 @@
-//! `envboard-ui` —— 设计系统的全部：24 个颜色角色、12 个度量、4 个字号、8 个原语。
+//! `envboard-ui` —— 设计系统的全部：颜色角色、度量、字号、原语与统一表单控件。
 //!
 //! 这个 crate 的边界靠 Cargo 守：`Cargo.toml` 里没有 `envboard-protocol`、
 //! 没有 `envboard-manager`、没有 `envboard-admin`。想在这里读一次实例列表
@@ -12,10 +12,12 @@
 //! 文件名按约定的 `default` 命名；具体是哪套色写在 JSON 的 `name` 字段里。
 
 pub mod font;
+pub mod forms;
 pub mod metrics;
 pub mod primitives;
 pub mod tokens;
 
+pub use forms::{ButtonVariant, FormControl, FormField, form_field};
 pub use primitives::{Shape, Tone};
 
 /// 主题的唯一源：中国传统色（宣纸 / 夜黛），38 键 × 浅/深两套。

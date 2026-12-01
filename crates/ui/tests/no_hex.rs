@@ -4,8 +4,9 @@
 //! 不管它被谁用。颜色只有两个合法来源：主题 JSON 的键，或 `AdaptiveColor::TRANSPARENT`。
 //! 这条测试不启用正则依赖：八个字符的滑窗就够，也不必和 regex 的方言对齐。
 
-const SOURCES: [(&str, &str); 4] = [
+const SOURCES: [(&str, &str); 5] = [
     ("font.rs", include_str!("../src/font.rs")),
+    ("forms.rs", include_str!("../src/forms.rs")),
     ("metrics.rs", include_str!("../src/metrics.rs")),
     ("primitives.rs", include_str!("../src/primitives.rs")),
     ("tokens.rs", include_str!("../src/tokens.rs")),

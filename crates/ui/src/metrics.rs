@@ -22,6 +22,27 @@ pub const TAB_H: f32 = 40.0;
 /// 输入框与按钮的标准高度。
 pub const CONTROL_H: f32 = 32.0;
 
+/// 表单标签、控件、说明之间的紧凑间距。
+pub const FIELD_GAP: f32 = 4.0;
+
+/// 多行输入框的初始最小高度。
+pub const MULTILINE_MIN_H: f32 = 72.0;
+
+/// 多行输入框在对话框内允许增长到的最大高度。
+pub const MULTILINE_MAX_H: f32 = 160.0;
+
+/// 下拉列表的最大可见高度，超出后由 NSH 原生滚动。
+pub const SELECT_MAX_H: f32 = 240.0;
+
+/// 对话框正文的最大高度；头部与脚部保持固定，正文独立滚动。
+pub const DIALOG_BODY_MAX_H: f32 = 480.0;
+
+/// 键盘焦点环宽度。
+pub const FOCUS_RING_W: f32 = 2.0;
+
+/// 键盘焦点环与控件边缘的间距。
+pub const FOCUS_RING_OFFSET: f32 = 1.0;
+
 /// 全局状态条高。只此一条，页面不许再各画一条。
 pub const STATUS_H: f32 = 28.0;
 
