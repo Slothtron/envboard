@@ -21,6 +21,7 @@ impl Manager {
     /// v3 的"实际在跑" = 内存里有 handle 且报告处于 starting/running。端口占用
     /// 检测交给绑定本身：Start 路径会如实收到 port_conflict 并走标记/重试。
     pub async fn reconcile(&self) -> Result<ReconcileReport, Error> {
+        let _reconcile = self.reconcile_gate.lock().await;
         for message in self.reconcile_rules()? {
             self.logger.log(LogLevel::Info, &message);
         }
@@ -66,11 +67,26 @@ impl Manager {
         for (env, action) in &plan.actions {
             match action {
                 Action::Stop => {
-                    self.stop(env).await?;
+                    let _lifecycle = self.lifecycle_shard(env).lock_owned().await;
+                    let current = self.state.lock().unwrap().clone();
+                    if current.desired_of(env) != Desired::Stopped {
+                        continue;
+                    }
+                    if let Err(error) = self.stop_locked(env).await {
+                        self.logger.log(
+                            LogLevel::Warn,
+                            &format!("reconcile: cannot stop {env}: {error}"),
+                        );
+                    }
                 }
                 Action::Start => {
+                    let _lifecycle = self.lifecycle_shard(env).lock_owned().await;
+                    let current = self.state.lock().unwrap().clone();
+                    if current.desired_of(env) != Desired::Running || self.is_live(env) {
+                        continue;
+                    }
                     // 启动失败已记在 marks 里；reconcile 不因单个环境失败而中断。
-                    if let Err(error) = self.start(env).await {
+                    if let Err(error) = self.start_locked(env).await {
                         self.logger.log(
                             LogLevel::Warn,
                             &format!("reconcile: cannot start {env}: {error}"),
@@ -78,7 +94,12 @@ impl Manager {
                     }
                 }
                 Action::MarkConflict => {
-                    let raw = state
+                    let _lifecycle = self.lifecycle_shard(env).lock_owned().await;
+                    let current = self.state.lock().unwrap().clone();
+                    if current.desired_of(env) != Desired::Running || self.is_live(env) {
+                        continue;
+                    }
+                    let raw = current
                         .find(env)
                         .cloned()
                         .ok_or_else(|| self.not_found(env))?;
@@ -93,7 +114,7 @@ impl Manager {
                                 environment.listen().port
                             ),
                         ),
-                    );
+                    )?;
                 }
                 Action::Keep => {}
             }

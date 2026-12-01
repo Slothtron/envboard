@@ -37,29 +37,36 @@ impl Manager {
             imported_at: self.clock.now_unix(),
         };
 
-        let mut state = self.state.lock().unwrap();
-        match state
-            .rules
-            .iter_mut()
-            .find(|existing| existing.name == name)
-        {
-            Some(existing) => *existing = entry,
-            None => state.rules.push(entry),
-        }
-        state
-            .rules
-            .sort_by(|left, right| left.name.cmp(&right.name));
-        let path = self.config.rules_path(name);
-        crate::agent::write_private(&path, rendered.as_bytes())?;
-        self.commit(
-            &state,
-            ControlEvent::RulesImported {
-                rules_name: name.to_string(),
-                rules_sha256: envboard_engine::sha256::hex(rendered.as_bytes()),
+        let affected = {
+            let state = self.state.lock().unwrap();
+            self.environments_bound_locked(&state, name)
+        };
+        let affected: Vec<&str> = affected.iter().map(String::as_str).collect();
+        let _lifecycle = self.try_lock_lifecycle(&affected)?;
+        let event_name = name.to_string();
+        let rules_sha256 = envboard_engine::sha256::hex(rendered.as_bytes());
+        self.transact(
+            |_| ControlEvent::RulesImported {
+                rules_name: event_name,
+                rules_sha256,
+            },
+            |state| {
+                match state
+                    .rules
+                    .iter_mut()
+                    .find(|existing| existing.name == name)
+                {
+                    Some(existing) => *existing = entry,
+                    None => state.rules.push(entry),
+                }
+                state
+                    .rules
+                    .sort_by(|left, right| left.name.cmp(&right.name));
+                Ok(())
             },
         )?;
-        let affected = self.environments_bound_locked(&state, name);
-        drop(state);
+        let path = self.config.rules_path(name);
+        crate::agent::write_private(&path, rendered.as_bytes())?;
 
         self.logger.log(
             LogLevel::Info,
@@ -71,7 +78,7 @@ impl Manager {
             ),
         );
         for env in affected {
-            self.hot_update_engine(&env);
+            self.hot_update_engine(env)?;
         }
         Ok(path)
     }
@@ -104,29 +111,30 @@ impl Manager {
     /// 删除规则。被任何环境绑定时拒绝 —— 否则那个环境会静默失去覆盖。
     pub fn rules_delete(&self, name: &str) -> Result<(), Error> {
         envboard_engine::domain::validate_rules_name(name)?;
-        let mut state = self.state.lock().unwrap();
-        for raw in &state.environments {
-            let environment = Environment::from_json(raw)?;
-            if environment.rules() == Some(name) {
-                return Err(Error::new(
-                    ErrorCode::Conflict,
-                    format!(
-                        "rules {name:?} is bound to environment {:?}; unbind it first",
-                        environment.name()
-                    ),
-                ));
-            }
-        }
-        state.rules.retain(|entry| entry.name != name);
-        self.commit(
-            &state,
-            ControlEvent::RulesDeleted {
-                rules_name: name.to_string(),
+        let name = name.to_string();
+        self.transact(
+            |_| ControlEvent::RulesDeleted {
+                rules_name: name.clone(),
+            },
+            |state| {
+                for raw in &state.environments {
+                    let environment = Environment::from_json(raw)?;
+                    if environment.rules() == Some(name.as_str()) {
+                        return Err(Error::new(
+                            ErrorCode::Conflict,
+                            format!(
+                                "rules {name:?} is bound to environment {:?}; unbind it first",
+                                environment.name()
+                            ),
+                        ));
+                    }
+                }
+                state.rules.retain(|entry| entry.name != name);
+                Ok(())
             },
         )?;
-        drop(state);
 
-        let path = self.config.rules_path(name);
+        let path = self.config.rules_path(&name);
         if path.exists() {
             std::fs::remove_file(&path)?;
         }
@@ -135,14 +143,12 @@ impl Manager {
 
     /// 规则库对账（幂等）：升级迁移与自愈。软链时代已随注入器退场。
     pub fn reconcile_rules(&self) -> Result<Vec<String>, Error> {
-        let mut state = self.state.lock().unwrap();
-        let messages = self.reconcile_rules_locked(&mut state)?;
-        self.commit(
-            &state,
-            ControlEvent::Custom {
+        let messages = self.transact(
+            |messages: &Vec<String>| ControlEvent::Custom {
                 kind: "manager/rules-reconciled".to_string(),
                 payload: serde_json::json!({ "repaired": messages.len() }),
             },
+            |state| self.reconcile_rules_locked(state),
         )?;
         Ok(messages)
     }

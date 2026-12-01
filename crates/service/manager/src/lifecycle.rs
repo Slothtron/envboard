@@ -53,53 +53,57 @@ impl Manager {
             }
         }
 
+        let _lifecycle = self.try_lock_lifecycle(&[name.as_str()])?;
         let explicit_port = object
             .get("listen")
             .and_then(Value::as_object)
             .and_then(|listen| listen.get("port"))
             .is_some();
-
-        let candidate = if explicit_port {
-            Value::Object(object)
-        } else {
-            let host = object
-                .get("listen")
-                .and_then(Value::as_object)
-                .and_then(|listen| listen.get("host"))
-                .and_then(Value::as_str)
-                .and_then(envboard_engine::parse_ip_literal)
-                .unwrap_or(envboard_engine::DEFAULT_LISTEN_HOST);
-            let port = self.allocate_port(host, &BTreeSet::new())?;
-            let mut object = object;
-            let mut listen = object
-                .get("listen")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_else(Map::new);
-            listen.insert("port".into(), Value::from(port));
-            object.insert("listen".into(), Value::Object(listen));
-            Value::Object(object)
-        };
-
-        let environment = Environment::from_json(&candidate)?;
-        let mut state = self.state.lock().unwrap();
-        self.require_known_rules(&state, &environment)?;
-        self.require_known_upstream(&state, &environment)?;
-        state.environments.push(environment.to_json());
-        state.desired.insert(name.clone(), Desired::Stopped);
-        state.auto_port.insert(name.clone(), !explicit_port);
-        self.commit(
-            &state,
-            ControlEvent::EnvironmentCreated {
+        let host = object
+            .get("listen")
+            .and_then(Value::as_object)
+            .and_then(|listen| listen.get("host"))
+            .and_then(Value::as_str)
+            .and_then(envboard_engine::parse_ip_literal)
+            .unwrap_or(envboard_engine::DEFAULT_LISTEN_HOST);
+        let (raw, listen) = self.transact(
+            |(_, listen): &(Value, String)| ControlEvent::EnvironmentCreated {
                 name: name.clone(),
-                listen: environment.listen().to_string(),
+                listen: listen.clone(),
+            },
+            |state| {
+                if state.find(&name).is_some() {
+                    return Err(Error::new(
+                        ErrorCode::Conflict,
+                        format!("environment {name:?} already exists"),
+                    ));
+                }
+                let mut object = object;
+                if !explicit_port {
+                    let port = self.allocate_port_locked(state, host, &BTreeSet::new())?;
+                    let mut listen = object
+                        .get("listen")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_else(Map::new);
+                    listen.insert("port".into(), Value::from(port));
+                    object.insert("listen".into(), Value::Object(listen));
+                }
+                let environment = Environment::from_json(&Value::Object(object))?;
+                self.require_known_rules(state, &environment)?;
+                self.require_known_upstream(state, &environment)?;
+                state.environments.push(environment.to_json());
+                state.desired.insert(name.clone(), Desired::Stopped);
+                state.auto_port.insert(name.clone(), !explicit_port);
+                let raw = environment.to_json();
+                Ok((raw, environment.listen().to_string()))
             },
         )?;
         self.logger.log(
             LogLevel::Info,
-            &format!("created environment {name} on {}", environment.listen()),
+            &format!("created environment {name} on {listen}"),
         );
-        let raw = state.find(&name).cloned().expect("just inserted");
+        let state = self.state.lock().unwrap();
         self.view_of(&state, &raw)
     }
 
@@ -108,18 +112,23 @@ impl Manager {
     /// 配置只来自环境上持久化的字段（没有"本次启动临时覆盖"的通道）：
     /// 否则手动启动的实例与账本里的配置会分叉，reconcile 之后又按账本拉回。
     pub async fn start(&self, name: &str) -> Result<EnvView, Error> {
+        let _lifecycle = self.lifecycle_shard(name).lock_owned().await;
+        self.start_locked(name).await
+    }
+
+    pub(crate) async fn start_locked(&self, name: &str) -> Result<EnvView, Error> {
         let raw = self.require(name)?;
         let environment = Environment::from_json(&raw)?;
 
         // 已有登记先摘干净（上一代 handle 可能停在 failed；重启必须能从零开始）。
         let stale = self.handles.lock().unwrap().remove(name);
         if let Some(stale) = stale {
-            let _ = self.engine.stop(&stale).await;
+            self.engine.stop(&stale).await?;
         }
 
         match self.launch(name, &environment).await {
             Ok(handle) => {
-                self.record_started(name, &handle, None);
+                self.record_started(name, &handle, None).await?;
             }
             Err(error) if error.code == ErrorCode::PortConflict => {
                 let auto = {
@@ -133,7 +142,7 @@ impl Manager {
                 };
                 if !auto {
                     // 用户显式指定的端口：禁止静默重分配。
-                    self.mark(name, &error);
+                    self.mark(name, &error)?;
                     return Err(error);
                 }
                 self.logger.log(
@@ -145,16 +154,16 @@ impl Manager {
                 );
                 let retried = self.reallocate_and_retry(name, &environment).await;
                 match retried {
-                    Ok(handle) => self.record_started(name, &handle, Some(&error)),
+                    Ok(handle) => self.record_started(name, &handle, Some(&error)).await?,
                     Err(second) => {
                         // 重试后仍失败 → 这次是响亮失败。
-                        self.mark(name, &second);
+                        self.mark(name, &second)?;
                         return Err(second);
                     }
                 }
             }
             Err(error) => {
-                self.mark(name, &error);
+                self.mark(name, &error)?;
                 return Err(error);
             }
         }
@@ -163,28 +172,35 @@ impl Manager {
     }
 
     pub async fn stop(&self, name: &str) -> Result<EnvView, Error> {
-        let handle = self.handles.lock().unwrap().remove(name);
+        let _lifecycle = self.lifecycle_shard(name).lock_owned().await;
+        self.stop_locked(name).await
+    }
+
+    pub(crate) async fn stop_locked(&self, name: &str) -> Result<EnvView, Error> {
+        let handle = self.handles.lock().unwrap().get(name).cloned();
         if let Some(handle) = handle {
+            // 后端只有确认线程退出才移除 Entry；超时会响亮失败并保留可重试状态。
             self.engine.stop(&handle).await?;
+            self.handles.lock().unwrap().remove(name);
         }
         // 实例没了，缓冲跟着消失：让抓包页据版本号察觉「数据变了」而不是停在旧行。
         self.capture_watch.bump(name);
-        let mut state = self.state.lock().unwrap();
-        state.desired.insert(name.into(), Desired::Stopped);
-        state.marks.remove(name);
-        self.commit(
-            &state,
-            ControlEvent::InstanceStopped {
-                name: name.to_string(),
+        let name = name.to_string();
+        self.transact(
+            |_| ControlEvent::InstanceStopped { name: name.clone() },
+            |state| {
+                state.desired.insert(name.clone(), Desired::Stopped);
+                state.marks.remove(&name);
+                Ok(())
             },
         )?;
-        drop(state);
-        self.get(name)
+        self.get(&name)
     }
 
     pub async fn restart(&self, name: &str) -> Result<EnvView, Error> {
-        self.stop(name).await?;
-        self.start(name).await
+        let _lifecycle = self.lifecycle_shard(name).lock_owned().await;
+        self.stop_locked(name).await?;
+        self.start_locked(name).await
     }
 
     /// 退出前收摊（T3，方案 §6.1 第 5 条）：把**所有在跑的实例**停掉，但**不动
@@ -202,10 +218,12 @@ impl Manager {
         let mut stopped = 0usize;
         let mut problems = Vec::new();
         for name in names {
-            let handle = self.handles.lock().unwrap().remove(&name);
+            let _lifecycle = self.lifecycle_shard(&name).lock_owned().await;
+            let handle = self.handles.lock().unwrap().get(&name).cloned();
             let Some(handle) = handle else { continue };
             match self.engine.stop(&handle).await {
                 Ok(()) => {
+                    self.handles.lock().unwrap().remove(&name);
                     // 实例没了，缓冲跟着消失：让抓包页据版本号察觉「数据变了」。
                     self.capture_watch.bump(&name);
                     // 只记审计事件，不写账本：`desired` 保持不变是这条路径的全部意义。
@@ -224,6 +242,7 @@ impl Manager {
     }
 
     pub fn remove(&self, name: &str) -> Result<(), Error> {
+        let _lifecycle = self.try_lock_lifecycle(&[name])?;
         {
             let state = self.state.lock().unwrap();
             let raw = state.find(name).ok_or_else(|| self.not_found(name))?;
@@ -242,24 +261,23 @@ impl Manager {
             ));
         }
 
-        let mut state = self.state.lock().unwrap();
-        state
-            .environments
-            .retain(|raw| raw.get("name").and_then(Value::as_str) != Some(name));
-        state.desired.remove(name);
-        state.auto_port.remove(name);
-        state.marks.remove(name);
-        self.commit(
-            &state,
-            ControlEvent::EnvironmentDeleted {
-                name: name.to_string(),
+        let name = name.to_string();
+        self.transact(
+            |_| ControlEvent::EnvironmentDeleted { name: name.clone() },
+            |state| {
+                state
+                    .environments
+                    .retain(|raw| raw.get("name").and_then(Value::as_str) != Some(name.as_str()));
+                state.desired.remove(&name);
+                state.auto_port.remove(&name);
+                state.marks.remove(&name);
+                Ok(())
             },
         )?;
-        drop(state);
 
         // v2 遗留的 agent 目录（注入器时代）在这里彻底消失；规则库里的规则不动
         // （它可能还被别的环境绑着，删除规则是 rules.delete 的事）。
-        let agent_dir = self.config.legacy_agent_dir(name);
+        let agent_dir = self.config.legacy_agent_dir(&name);
         if agent_dir.exists() {
             std::fs::remove_dir_all(&agent_dir)?;
         }
@@ -275,6 +293,12 @@ impl Manager {
     ///   换端口/换身份要动监听与客户端配置，换凭据是安全语义的变更，都该是
     ///   一次显式的停机重启。v3 凭据已不经 argv，但字段划分不因实现方便而漂移。
     pub fn update(&self, name: &str, patch: &Value) -> Result<EnvView, Error> {
+        let mut lock_names = vec![name.to_string()];
+        if let Some(new_name) = patch.get("name").and_then(Value::as_str) {
+            lock_names.push(envboard_engine::domain::normalize_name(new_name));
+        }
+        let lock_names: Vec<&str> = lock_names.iter().map(String::as_str).collect();
+        let _lifecycle = self.try_lock_lifecycle(&lock_names)?;
         let raw = self.require(name)?;
         let environment = Environment::from_json(&raw)?;
         let merged = environment.merged(patch)?;
@@ -317,43 +341,6 @@ impl Manager {
             || mitm_changed
             || credentials_changed;
 
-        let mut state = self.state.lock().unwrap();
-        if merged.name() != environment.name() && state.find(merged.name()).is_some() {
-            return Err(Error::new(
-                ErrorCode::Conflict,
-                format!("environment {:?} already exists", merged.name()),
-            ));
-        }
-        self.require_known_rules(&state, &merged)?;
-        self.require_known_upstream(&state, &merged)?;
-        replace_environment_by(&mut state, environment.name(), &merged)?;
-        if mark_is_stale {
-            state.marks.remove(environment.name());
-        }
-        if merged.name() != environment.name() {
-            let new_name = merged.name().to_string();
-            if let Some(value) = state.desired.remove(name) {
-                state.desired.insert(new_name.clone(), value);
-            }
-            if let Some(value) = state.auto_port.remove(name) {
-                state.auto_port.insert(new_name.clone(), value);
-            }
-            if let Some(value) = state.marks.remove(name) {
-                state.marks.insert(new_name.clone(), value);
-            }
-            // 改名只允许停机状态；若有残留 handle（理论不该有），换键带走而不是丢弃。
-            if let Some(handle) = self.handles.lock().unwrap().remove(name) {
-                let moved = EngineHandle {
-                    env: new_name.clone(),
-                    ..handle
-                };
-                self.handles.lock().unwrap().insert(new_name, moved);
-            }
-            let old_dir = self.config.legacy_agent_dir(environment.name());
-            if old_dir.exists() {
-                let _ = std::fs::remove_dir_all(&old_dir);
-            }
-        }
         let mut changed: Vec<&str> = Vec::new();
         if merged.name() != environment.name() {
             changed.push("name");
@@ -382,27 +369,69 @@ impl Manager {
         if merged.description() != environment.description() {
             changed.push("description");
         }
-        self.commit(
-            &state,
-            ControlEvent::EnvironmentUpdated {
-                name: environment.name().to_string(),
-                fields: changed.iter().map(|field| (*field).to_string()).collect(),
+        let fields: Vec<String> = changed.iter().map(|field| (*field).to_string()).collect();
+        let event_name = environment.name().to_string();
+        let renamed = (merged.name() != environment.name()).then(|| merged.name().to_string());
+        let raw = self.transact(
+            |_| ControlEvent::EnvironmentUpdated {
+                name: event_name,
+                fields: fields.clone(),
+            },
+            |state| {
+                if merged.name() != environment.name() && state.find(merged.name()).is_some() {
+                    return Err(Error::new(
+                        ErrorCode::Conflict,
+                        format!("environment {:?} already exists", merged.name()),
+                    ));
+                }
+                self.require_known_rules(state, &merged)?;
+                self.require_known_upstream(state, &merged)?;
+                replace_environment_by(state, environment.name(), &merged)?;
+                if mark_is_stale {
+                    state.marks.remove(environment.name());
+                }
+                if let Some(new_name) = &renamed {
+                    if let Some(value) = state.desired.remove(name) {
+                        state.desired.insert(new_name.clone(), value);
+                    }
+                    if let Some(value) = state.auto_port.remove(name) {
+                        state.auto_port.insert(new_name.clone(), value);
+                    }
+                    if let Some(value) = state.marks.remove(name) {
+                        state.marks.insert(new_name.clone(), value);
+                    }
+                }
+                Ok(merged.to_json())
             },
         )?;
+        if let Some(new_name) = renamed {
+            // 改名只允许停机状态；提交成功后才移动残留 handle，失败不产生副作用。
+            if let Some(handle) = self.handles.lock().unwrap().remove(name) {
+                let moved = EngineHandle {
+                    env: new_name.clone(),
+                    ..handle
+                };
+                self.handles.lock().unwrap().insert(new_name.clone(), moved);
+            }
+            let old_dir = self.config.legacy_agent_dir(environment.name());
+            if old_dir.exists() {
+                let _ = std::fs::remove_dir_all(&old_dir);
+            }
+        }
         self.logger.log(
             LogLevel::Info,
             &format!("updated {name}: changed {}", changed.join(", ")),
         );
-        let raw = state.find(merged.name()).cloned().expect("just replaced");
-        drop(state);
         if hot_changed && self.handles.lock().unwrap().contains_key(merged.name()) {
-            self.hot_update_engine(merged.name());
+            self.hot_update_engine(merged.name())?;
         }
-        self.view_of(&self.state.lock().unwrap().clone(), &raw)
+        let state = self.state.lock().unwrap();
+        self.view_of(&state, &raw)
     }
 
     /// 显式重分配端口（port_conflict 的解法之一，必须是用户点出来的动作）。
     pub fn reallocate_port(&self, name: &str) -> Result<EnvView, Error> {
+        let _lifecycle = self.try_lock_lifecycle(&[name])?;
         let raw = self.require(name)?;
         let environment = Environment::from_json(&raw)?;
         if self.is_live(name) {
@@ -411,29 +440,31 @@ impl Manager {
                 format!("environment {name:?} is running; stop it before re-allocating its port"),
             ));
         }
-        let mut exclude = BTreeSet::new();
-        exclude.insert(environment.listen().port);
-        let port = self.allocate_port(environment.listen().host, &exclude)?;
-
-        let mut updated_json = environment.to_json();
-        if let Some(listen) = updated_json
-            .get_mut("listen")
-            .and_then(Value::as_object_mut)
-        {
-            listen.insert("port".into(), Value::from(port));
-        }
-        let updated = Environment::from_json(&updated_json)?;
-
-        let mut state = self.state.lock().unwrap();
-        replace_environment_by(&mut state, name, &updated)?;
-        state.marks.remove(name);
-        // 端口换了仍然是"随机分配的"：将来再撞仍可自动换一次。
-        state.auto_port.insert(name.into(), true);
-        self.commit(
-            &state,
-            ControlEvent::EnvironmentUpdated {
-                name: name.to_string(),
+        let host = environment.listen().host;
+        let old_port = environment.listen().port;
+        let name = name.to_string();
+        let (raw, port) = self.transact(
+            |(_, _port)| ControlEvent::EnvironmentUpdated {
+                name: name.clone(),
                 fields: vec!["listen.port".to_string()],
+            },
+            |state| {
+                let mut exclude = BTreeSet::new();
+                exclude.insert(old_port);
+                let port = self.allocate_port_locked(state, host, &exclude)?;
+                let mut updated_json = environment.to_json();
+                if let Some(listen) = updated_json
+                    .get_mut("listen")
+                    .and_then(Value::as_object_mut)
+                {
+                    listen.insert("port".into(), Value::from(port));
+                }
+                let updated = Environment::from_json(&updated_json)?;
+                replace_environment_by(state, &name, &updated)?;
+                state.marks.remove(&name);
+                // 端口换了仍然是"随机分配的"：将来再撞仍可自动换一次。
+                state.auto_port.insert(name.clone(), true);
+                Ok((updated.to_json(), port))
             },
         )?;
         self.logger.log(
@@ -442,9 +473,8 @@ impl Manager {
                 "{name}: port re-allocated to {port} — update your client proxy config accordingly"
             ),
         );
-        let raw = state.find(name).cloned().expect("just replaced");
-        drop(state);
-        self.view_of(&self.state.lock().unwrap().clone(), &raw)
+        let state = self.state.lock().unwrap();
+        self.view_of(&state, &raw)
     }
 
     /// 实例是否"活着"：有 handle 且报告处于 starting/running。
@@ -507,30 +537,37 @@ impl Manager {
         }
     }
 
-    fn record_started(&self, name: &str, handle: &EngineHandle, retried: Option<&Error>) {
-        let mut state = self.state.lock().unwrap();
-        state.desired.insert(name.into(), Desired::Running);
-        state.marks.remove(name);
-        if let Err(error) = self.commit(
-            &state,
-            ControlEvent::InstanceStarted {
-                name: name.to_string(),
+    async fn record_started(
+        &self,
+        name: &str,
+        handle: &EngineHandle,
+        retried: Option<&Error>,
+    ) -> Result<(), Error> {
+        let name = name.to_string();
+        let result = self.transact(
+            |_| ControlEvent::InstanceStarted { name: name.clone() },
+            |state| {
+                state.desired.insert(name.clone(), Desired::Running);
+                state.marks.remove(&name);
+                Ok(())
             },
-        ) {
-            self.logger
-                .log(LogLevel::Error, &format!("cannot persist state: {error}"));
+        );
+        if let Err(error) = result {
+            // 账本没有记下这次启动，就不能留下一个管理面看不见的运行实例。
+            let _ = self.engine.stop(handle).await;
+            return Err(error);
         }
-        drop(state);
         self.handles
             .lock()
             .unwrap()
-            .insert(name.into(), handle.clone());
+            .insert(name.clone(), handle.clone());
         if let Some(error) = retried {
             self.logger.log(
                 LogLevel::Warn,
                 &format!("{name}: started after retrying a port conflict ({}); client config must be updated", error.message),
             );
         }
+        Ok(())
     }
 
     async fn reallocate_and_retry(
@@ -538,29 +575,30 @@ impl Manager {
         name: &str,
         environment: &Environment,
     ) -> Result<EngineHandle, Error> {
-        let mut exclude = BTreeSet::new();
-        exclude.insert(environment.listen().port);
-        let port = self.allocate_port(environment.listen().host, &exclude)?;
-
-        let mut raw = environment.to_json();
-        if let Some(listen) = raw.get_mut("listen").and_then(Value::as_object_mut) {
-            listen.insert("port".into(), Value::from(port));
-        }
-        let updated = Environment::from_json(&raw)?;
-        {
-            let mut state = self.state.lock().unwrap();
-            replace_environment(&mut state, &updated)?;
-            self.commit(
-                &state,
-                ControlEvent::EnvironmentUpdated {
-                    name: name.to_string(),
-                    fields: vec!["listen.port".to_string()],
-                },
-            )?;
-        }
-        self.logger
-            .log(LogLevel::Info, &format!("{name}: re-allocated port {port}"));
-        self.launch(name, &updated).await
+        let name = name.to_string();
+        let updated = self.transact(
+            |_| ControlEvent::EnvironmentUpdated {
+                name: name.clone(),
+                fields: vec!["listen.port".to_string()],
+            },
+            |state| {
+                let mut exclude = BTreeSet::new();
+                exclude.insert(environment.listen().port);
+                let port = self.allocate_port_locked(state, environment.listen().host, &exclude)?;
+                let mut raw = environment.to_json();
+                if let Some(listen) = raw.get_mut("listen").and_then(Value::as_object_mut) {
+                    listen.insert("port".into(), Value::from(port));
+                }
+                let updated = Environment::from_json(&raw)?;
+                replace_environment(state, &updated)?;
+                Ok(updated)
+            },
+        )?;
+        self.logger.log(
+            LogLevel::Info,
+            &format!("{name}: re-allocated port {}", updated.listen().port),
+        );
+        self.launch(&name, &updated).await
     }
 
     /// 绑定的规则名必须在规则库里（账本或物化文件）。不放行"绑一个还不存在的

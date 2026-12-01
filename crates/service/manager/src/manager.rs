@@ -65,7 +65,13 @@ pub struct Manager {
     /// 目录锁。None 表示调用方自己持有（仅供测试与嵌入场景）。
     _lock: Option<crate::state::InstanceLock>,
     pub(crate) state: Mutex<PersistedState>,
+    /// 状态事务写门：副本修改、落盘与内存替换必须作为一个串行临界区。
+    pub(crate) state_write: Mutex<()>,
     pub(crate) handles: Mutex<BTreeMap<String, EngineHandle>>,
+    /// 按环境分片的生命周期锁；固定分片避免动态锁表清理与额外依赖。
+    pub(crate) lifecycle_shards: [Arc<tokio::sync::Mutex<()>>; 64],
+    /// 防止两轮 reconcile 交错；环境动作仍按环境分片锁与用户操作互斥。
+    pub(crate) reconcile_gate: tokio::sync::Mutex<()>,
     /// 控制面审计事件日志（E-B：权威仍是 state.json，事件是观察）。
     pub(crate) events: ControlEventLog,
     /// 账本代次：每次 commit +1（SSE 客户端用它跳过未变更的快照轮询）。
@@ -146,7 +152,10 @@ impl Manager {
             repo,
             _lock: lock,
             state: Mutex::new(state),
+            state_write: Mutex::new(()),
             handles: Mutex::new(BTreeMap::new()),
+            lifecycle_shards: std::array::from_fn(|_| Arc::new(tokio::sync::Mutex::new(()))),
+            reconcile_gate: tokio::sync::Mutex::new(()),
             events,
             generation: AtomicU64::new(1),
             debug_target: Mutex::new(None),
@@ -171,13 +180,54 @@ impl Manager {
         self
     }
 
-    /// 控制面事件的单一发射点：**先 save 后 emit**。事件写失败不阻断控制面
-    /// （`ControlEventLog::emit` 内部丢弃 + 计数 + WARN）。
-    pub(crate) fn commit(&self, state: &PersistedState, event: ControlEvent) -> Result<(), Error> {
-        self.repo.save(state)?;
+    /// 状态事务：在副本上修改，落盘成功后才发布到内存。写门同时覆盖端口分配、
+    /// 校验与提交，避免两个写路径基于同一旧快照互相覆盖。
+    pub(crate) fn transact<T>(
+        &self,
+        event: impl FnOnce(&T) -> ControlEvent,
+        mutate: impl FnOnce(&mut PersistedState) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let _write = self.state_write.lock().unwrap();
+        let mut next = self.state.lock().unwrap().clone();
+        let result = mutate(&mut next)?;
+        let event = event(&result);
+        self.repo.save(&next)?;
+        *self.state.lock().unwrap() = next;
         self.events.emit(self.clock.now_unix_ms(), event);
         self.generation.fetch_add(1, Ordering::AcqRel);
-        Ok(())
+        Ok(result)
+    }
+
+    pub(crate) fn lifecycle_shard(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        // FNV-1a：稳定、无额外依赖，且只用于分片而非安全摘要。
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in name.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        Arc::clone(&self.lifecycle_shards[(hash as usize) % self.lifecycle_shards.len()])
+    }
+
+    /// 同步写入口不阻塞 UI 线程：同一环境正启停时明确返回 conflict。
+    pub(crate) fn try_lock_lifecycle(
+        &self,
+        names: &[&str],
+    ) -> Result<Vec<tokio::sync::OwnedMutexGuard<()>>, Error> {
+        let mut ordered: Vec<&str> = names.to_vec();
+        ordered.sort();
+        ordered.dedup();
+        let mut guards = Vec::with_capacity(ordered.len());
+        for name in ordered {
+            let lock = self.lifecycle_shard(name);
+            let guard = lock.try_lock_owned().map_err(|_| {
+                Error::new(
+                    ErrorCode::Conflict,
+                    format!("environment {name:?} has a lifecycle operation in progress"),
+                )
+            })?;
+            guards.push(guard);
+        }
+        Ok(guards)
     }
 
     pub(crate) fn require(&self, name: &str) -> Result<Value, Error> {
@@ -197,52 +247,50 @@ impl Manager {
     }
 
     /// 失败标记的落账点（start / reconcile / hot_update 都会撞到这里）。
-    pub(crate) fn mark(&self, name: &str, error: &Error) {
-        let mut state = self.state.lock().unwrap();
-        state.marks.insert(
-            name.into(),
-            StoredError {
-                code: error.code,
-                message: error.message.clone(),
+    pub(crate) fn mark(&self, name: &str, error: &Error) -> Result<(), Error> {
+        let name = name.to_string();
+        let event_name = name.clone();
+        let code = error.code;
+        let message = error.message.clone();
+        self.transact(
+            |_| ControlEvent::EngineRejected {
+                name: event_name,
+                reason: message.clone(),
             },
-        );
-        // 端口冲突与装配失败保留"期望运行"（用户要它跑，只是被挡住了 —— 工作台
-        // 显示"受阻"而不是"被放弃"）；其它失败按停止处理（改配置才能再试）。
-        let desired = if matches!(
-            error.code,
-            ErrorCode::PortConflict | ErrorCode::InvalidConfig
-        ) {
-            Desired::Running
-        } else {
-            Desired::Stopped
-        };
-        state.desired.insert(name.into(), desired);
-        if let Err(save_error) = self.commit(
-            &state,
-            ControlEvent::EngineRejected {
-                name: name.to_string(),
-                reason: error.message.clone(),
+            |state| {
+                state.marks.insert(
+                    name.clone(),
+                    StoredError {
+                        code,
+                        message: message.clone(),
+                    },
+                );
+                // 端口冲突与装配失败保留"期望运行"（用户要它跑，只是被挡住了 —— 工作台
+                // 显示"受阻"而不是"被放弃"）；其它失败按停止处理（改配置才能再试）。
+                let desired = if matches!(code, ErrorCode::PortConflict | ErrorCode::InvalidConfig)
+                {
+                    Desired::Running
+                } else {
+                    Desired::Stopped
+                };
+                state.desired.insert(name, desired);
+                Ok(())
             },
-        ) {
-            self.logger.log(
-                LogLevel::Error,
-                &format!("cannot persist state: {save_error}"),
-            );
-        }
+        )
     }
 
     /// 热应用：同步换快照。失败留标记（invalid_config，旧快照继续服务）；
     /// 成功清标记 —— v2 的 config_error 语义换到内存通道，纪律不变。
-    pub(crate) fn hot_update_engine(&self, name: &str) {
+    pub(crate) fn hot_update_engine(&self, name: &str) -> Result<(), Error> {
         let handle = self.handles.lock().unwrap().get(name).cloned();
         let Some(handle) = handle else {
-            return;
+            return Ok(());
         };
         let Ok(raw) = self.require(name) else {
-            return;
+            return Ok(());
         };
         let Ok(environment) = Environment::from_json(&raw) else {
-            return;
+            return Ok(());
         };
         let spec = {
             let state = self.state.lock().unwrap();
@@ -250,15 +298,17 @@ impl Manager {
         };
         match self.engine.apply(&handle, spec) {
             Ok(hash) => {
-                let mut state = self.state.lock().unwrap();
-                state.marks.remove(name);
-                let _ = self.commit(
-                    &state,
-                    ControlEvent::EngineApplied {
-                        name: name.to_string(),
+                let name = name.to_string();
+                self.transact(
+                    |_| ControlEvent::EngineApplied {
+                        name: name.clone(),
                         config_hash: hash.clone(),
                     },
-                );
+                    |state| {
+                        state.marks.remove(&name);
+                        Ok(())
+                    },
+                )?;
                 self.logger.log(
                     LogLevel::Info,
                     &format!("{name}: hot-applied configuration {hash}"),
@@ -272,9 +322,10 @@ impl Manager {
                         error.message
                     ),
                 );
-                self.mark(name, &error);
+                self.mark(name, &error)?;
             }
         }
+        Ok(())
     }
 
     /// 统一健康裁决（视图与权威判定同一实现）。

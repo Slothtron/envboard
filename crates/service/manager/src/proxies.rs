@@ -46,32 +46,36 @@ impl Manager {
         let json = proxy.to_json();
         let name = proxy.name().to_string();
 
-        let mut state = self.state.lock().unwrap();
-        match state
-            .proxies
-            .iter_mut()
-            .find(|raw| raw.get("name").and_then(Value::as_str) == Some(&name))
-        {
-            Some(existing) => *existing = json.clone(),
-            None => state.proxies.push(json.clone()),
-        }
-        state.proxies.sort_by_key(|raw| {
-            raw.get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        });
-        // 控制面写入必须走 commit（先 save 后 emit）：代理账本变更同样是
-        // 可审计的动作，不许旁路事件日志。
-        self.commit(
-            &state,
-            ControlEvent::Custom {
+        let affected = {
+            let state = self.state.lock().unwrap();
+            self.environments_bound_upstream_locked(&state, &name)
+        };
+        let affected: Vec<&str> = affected.iter().map(String::as_str).collect();
+        let _lifecycle = self.try_lock_lifecycle(&affected)?;
+        let event_name = name.clone();
+        self.transact(
+            |_| ControlEvent::Custom {
                 kind: "proxy/saved".to_string(),
-                payload: json!({ "name": name }),
+                payload: json!({ "name": event_name }),
+            },
+            |state| {
+                match state
+                    .proxies
+                    .iter_mut()
+                    .find(|raw| raw.get("name").and_then(Value::as_str) == Some(name.as_str()))
+                {
+                    Some(existing) => *existing = json.clone(),
+                    None => state.proxies.push(json.clone()),
+                }
+                state.proxies.sort_by_key(|raw| {
+                    raw.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                });
+                Ok(())
             },
         )?;
-        let affected = self.environments_bound_upstream_locked(&state, &name);
-        drop(state);
 
         self.logger.log(
             LogLevel::Info,
@@ -85,7 +89,7 @@ impl Manager {
             ),
         );
         for env in affected {
-            self.hot_update_engine(&env);
+            self.hot_update_engine(env)?;
         }
         self.proxy_get(&name)
     }
@@ -94,31 +98,32 @@ impl Manager {
     /// 静默降级成直连会让用户以为流量还在走代理。
     pub fn proxy_delete(&self, name: &str) -> Result<(), Error> {
         validate_upstream_name(name).map_err(|error| retitle_field(error, "proxy.name"))?;
-        let mut state = self.state.lock().unwrap();
-        let referencing = self.environments_bound_upstream_locked(&state, name);
-        if !referencing.is_empty() {
-            return Err(Error::new(
-                ErrorCode::Conflict,
-                format!(
-                    "upstream proxy {name:?} is referenced by environment(s) {referencing:?}; \
-                     unbind them first (a dangling reference would silently connect direct)"
-                ),
-            ));
-        }
-        if state.proxy_entry(name).is_none() {
-            return Err(self.proxy_not_found(name));
-        }
-        state
-            .proxies
-            .retain(|raw| raw.get("name").and_then(Value::as_str) != Some(name));
-        self.commit(
-            &state,
-            ControlEvent::Custom {
+        let name = name.to_string();
+        self.transact(
+            |_| ControlEvent::Custom {
                 kind: "proxy/deleted".to_string(),
                 payload: json!({ "name": name }),
             },
+            |state| {
+                let referencing = self.environments_bound_upstream_locked(state, &name);
+                if !referencing.is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::Conflict,
+                        format!(
+                            "upstream proxy {name:?} is referenced by environment(s) {referencing:?}; \
+                             unbind them first (a dangling reference would silently connect direct)"
+                        ),
+                    ));
+                }
+                if state.proxy_entry(&name).is_none() {
+                    return Err(self.proxy_not_found(&name));
+                }
+                state
+                    .proxies
+                    .retain(|raw| raw.get("name").and_then(Value::as_str) != Some(name.as_str()));
+                Ok(())
+            },
         )?;
-        drop(state);
         self.logger
             .log(LogLevel::Info, &format!("deleted upstream proxy {name}"));
         Ok(())

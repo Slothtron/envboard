@@ -55,12 +55,12 @@ impl SqliteStateRepo {
             std::fs::create_dir_all(parent)
                 .map_err(|error| Error::io_at("create", parent, error))?;
         }
-        let conn = Connection::open(db_path).map_err(|error| sql_error(db_path, error))?;
+        let mut conn = Connection::open(db_path).map_err(|error| sql_error(db_path, error))?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(|error| sql_error(db_path, error))?;
         conn.pragma_update(None, "synchronous", "NORMAL")
             .map_err(|error| sql_error(db_path, error))?;
-        migrate(&conn).map_err(|error| sql_error(db_path, error))?;
+        migrate(&mut conn).map_err(|error| sql_error(db_path, error))?;
         restrict_permissions(db_path)?;
         let repo = Self {
             conn: Mutex::new(conn),
@@ -96,14 +96,16 @@ impl SqliteStateRepo {
 }
 
 /// `user_version` 迁移：逐批 apply 未应用的，幂等（IF NOT EXISTS）。
-fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
+fn migrate(conn: &mut Connection) -> Result<(), rusqlite::Error> {
     let version: u32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     for (index, batch) in MIGRATIONS.iter().enumerate() {
         if (index as u32) < version {
             continue;
         }
-        conn.execute_batch(batch)?;
-        conn.pragma_update(None, "user_version", index as u32 + 1)?;
+        let tx = conn.transaction()?;
+        tx.execute_batch(batch)?;
+        tx.pragma_update(None, "user_version", index as u32 + 1)?;
+        tx.commit()?;
     }
     Ok(())
 }
@@ -177,22 +179,32 @@ impl StateRepo for SqliteStateRepo {
         put_meta("version", state.version.to_string())?;
         put_meta(
             "desired",
-            serde_json::to_string(&state.desired).unwrap_or_default(),
+            serde_json::to_string(&state.desired).map_err(|error| {
+                Error::at(ErrorCode::StoreFailure, "state_db", error.to_string())
+            })?,
         )?;
         put_meta(
             "auto_port",
-            serde_json::to_string(&state.auto_port).unwrap_or_default(),
+            serde_json::to_string(&state.auto_port).map_err(|error| {
+                Error::at(ErrorCode::StoreFailure, "state_db", error.to_string())
+            })?,
         )?;
         put_meta(
             "marks",
-            serde_json::to_string(&state.marks).unwrap_or_default(),
+            serde_json::to_string(&state.marks).map_err(|error| {
+                Error::at(ErrorCode::StoreFailure, "state_db", error.to_string())
+            })?,
         )?;
 
         let rule_docs: Vec<serde_json::Value> = state
             .rules
             .iter()
-            .map(|rule| serde_json::to_value(rule).unwrap_or_default())
-            .collect();
+            .map(|rule| {
+                serde_json::to_value(rule).map_err(|error| {
+                    Error::at(ErrorCode::StoreFailure, "state_db", error.to_string())
+                })
+            })
+            .collect::<Result<_, _>>()?;
         for (table, rows) in [
             ("environments", state.environments.clone()),
             ("rules", rule_docs),

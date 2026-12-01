@@ -11,7 +11,7 @@
 //! 冲突重试这些最容易写错的部分，用内存替身反而测不到。
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use envboard_engine::{
     ClockPort, ErrorCode, InstanceState, LogLevel, LoggerPort, NullLogger, ProxyEngine,
@@ -64,12 +64,44 @@ impl LoggerPort for RecordingLogger {
     }
 }
 
+/// 可切换保存失败的账本替身：真实 JSON 仓储负责内容，开关只注入故障。
+#[derive(Debug)]
+struct SwitchRepo {
+    inner: JsonFileStateRepo,
+    fail_saves: AtomicBool,
+}
+
+impl SwitchRepo {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self {
+            inner: JsonFileStateRepo::new(path),
+            fail_saves: AtomicBool::new(false),
+        }
+    }
+}
+
+impl StateRepo for SwitchRepo {
+    fn load(&self) -> Result<PersistedState, envboard_engine::Error> {
+        self.inner.load()
+    }
+
+    fn save(&self, state: &PersistedState) -> Result<(), envboard_engine::Error> {
+        if self.fail_saves.load(Ordering::SeqCst) {
+            return Err(envboard_engine::Error::new(
+                ErrorCode::StoreFailure,
+                "injected save failure",
+            ));
+        }
+        self.inner.save(state)
+    }
+}
+
 struct Harness {
     manager: Manager,
     directory: std::path::PathBuf,
     clock: Arc<SettableClock>,
     logger: Arc<RecordingLogger>,
-    repo: Arc<JsonFileStateRepo>,
+    repo: Arc<SwitchRepo>,
     engine: Arc<FakeEngine>,
 }
 
@@ -90,7 +122,7 @@ impl Harness {
 
         let clock = Arc::new(SettableClock::new(1_000_000));
         let logger = Arc::new(RecordingLogger::default());
-        let repo = Arc::new(JsonFileStateRepo::new(config.state_file()));
+        let repo = Arc::new(SwitchRepo::new(config.state_file()));
         let engine = Arc::new(FakeEngine::new());
         let manager = Manager::new(
             config,
@@ -190,6 +222,54 @@ fn prepare_state(harness: &Harness, prepare: impl FnOnce(&mut PersistedState)) {
 // --------------------------------------------------------------------------- //
 
 #[test]
+fn failed_create_does_not_publish_an_environment_in_memory() {
+    let harness = Harness::new();
+    harness.repo.fail_saves.store(true, Ordering::SeqCst);
+
+    let error = harness
+        .manager
+        .create(&serde_json::json!({"name": "beta"}))
+        .expect_err("save failure must be returned");
+    assert_eq!(error.code, ErrorCode::StoreFailure);
+    assert!(harness.manager.get("beta").is_err());
+    assert!(harness.saved().find("beta").is_none());
+}
+
+#[test]
+fn failed_update_keeps_the_previous_ledger_and_memory_state() {
+    let harness = Harness::new();
+    create_beta(&harness);
+    harness.repo.fail_saves.store(true, Ordering::SeqCst);
+
+    let error = harness
+        .manager
+        .update("beta", &serde_json::json!({"description": "must not leak"}))
+        .expect_err("save failure must be returned");
+    assert_eq!(error.code, ErrorCode::StoreFailure);
+    assert_eq!(harness.manager.get("beta").unwrap().description, "灰度");
+    assert_eq!(harness.saved().find("beta").unwrap()["description"], "灰度");
+}
+
+#[tokio::test]
+async fn failed_start_receipt_stops_the_unrecorded_instance() {
+    let harness = Harness::new();
+    create_beta(&harness);
+    harness.repo.fail_saves.store(true, Ordering::SeqCst);
+
+    let error = harness
+        .manager
+        .start("beta")
+        .await
+        .expect_err("start receipt failure must be returned");
+    assert_eq!(error.code, ErrorCode::StoreFailure);
+    assert!(!harness.manager.is_live("beta"));
+    assert_eq!(
+        harness.manager.get("beta").unwrap().desired,
+        envboard_manager::Desired::Stopped
+    );
+}
+
+#[test]
 fn create_allocates_a_free_port_in_range_and_persists_it() {
     let harness = Harness::new();
     let beta = create_beta(&harness);
@@ -248,6 +328,24 @@ fn create_rejects_duplicate_names_and_bad_input() {
 // --------------------------------------------------------------------------- //
 // 启停与健康（v3：健康 = 引擎内存报告；接替 v2 的状态文件三兄弟）
 // --------------------------------------------------------------------------- //
+
+#[tokio::test]
+async fn concurrent_starts_leave_one_consistent_live_instance() {
+    let harness = Harness::new();
+    create_beta(&harness);
+
+    let (first, second) =
+        tokio::join!(harness.manager.start("beta"), harness.manager.start("beta"));
+    first.unwrap();
+    second.unwrap();
+    let view = harness.manager.get("beta").unwrap();
+    assert_eq!(view.desired, envboard_manager::Desired::Running);
+    assert!(harness.manager.is_live("beta"));
+    assert_eq!(
+        harness.saved().desired_of("beta"),
+        envboard_engine::domain::Desired::Running
+    );
+}
 
 #[tokio::test]
 async fn start_and_stop_round_trip_updates_desired_state_and_health() {

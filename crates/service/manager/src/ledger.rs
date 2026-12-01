@@ -109,26 +109,25 @@ impl Manager {
             .map(|path| Arc::new(FileLineWriter { path }) as Arc<dyn LineWriter>)
     }
 
-    /// 区间内随机挑一个空闲端口。探测只服务于分配；启动以绑定为准。
-    pub(crate) fn allocate_port(
+    /// 事务内部的端口分配；调用方必须持有 `state_write` 写门。
+    /// 探测只服务于分配，启动以绑定为准。
+    pub(crate) fn allocate_port_locked(
         &self,
+        state: &PersistedState,
         host: std::net::IpAddr,
         exclude: &BTreeSet<u16>,
     ) -> Result<u16, Error> {
-        let allocated: BTreeSet<u16> = {
-            let state = self.state.lock().unwrap();
-            state
-                .environments
-                .iter()
-                .filter_map(|raw| {
-                    raw.get("listen")
-                        .and_then(|listen| listen.get("port"))
-                        .and_then(Value::as_u64)
-                        .and_then(|port| u16::try_from(port).ok())
-                })
-                .chain(exclude.iter().copied())
-                .collect()
-        };
+        let allocated: BTreeSet<u16> = state
+            .environments
+            .iter()
+            .filter_map(|raw| {
+                raw.get("listen")
+                    .and_then(|listen| listen.get("port"))
+                    .and_then(Value::as_u64)
+                    .and_then(|port| u16::try_from(port).ok())
+            })
+            .chain(exclude.iter().copied())
+            .collect();
 
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
