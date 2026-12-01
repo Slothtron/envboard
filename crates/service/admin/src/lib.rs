@@ -29,8 +29,8 @@
 //! - **生效方式写在方法上**：下表「生效」列标 *热* 的表示不重启实例即生效，
 //!   标 *停机* 的表示需要（或会触发）实例重启。这是界面文案的依据，界面不许
 //!   自己猜；把热生效改成停机生效等同于破坏性变更。
-//! - **审计**：控制面写入必须走 `Manager::commit`（先落盘后发事件），旁路就
-//!   没有 activity 记录。
+//! - **审计**：控制面写入必须走 `Manager::transact`（先落盘后发布内存快照，
+//!   再发事件），旁路就没有 activity 记录。
 //! - **不认识引擎装配**：装配符号只住在 `envboard-host`（唯一组合根）。
 //!
 //! ## status / snapshot —— 运行时概览与取数总线
@@ -50,8 +50,8 @@
 //! | 方法 | 生效 | 说明 |
 //! |---|---|---|
 //! | `list()` / `get(name)` | — | 全量 / 单个；不存在 → `not_found` |
-//! | `create(body)` | 停机（新建即按 desired 起） | 端口缺省时在配置区间自动分配 |
-//! | `update(name, patch)` | 逐字段 | patch 三态：未提及=不动；显式 null=解绑；给值=设定。热应用被拒时环境标 failed 并给原因，**调用方必须补一次 snapshot()** 才看得见 |
+//! | `create(body)` | 停机 | 新建环境持久化为 `desired=stopped`，不启动实例；端口缺省时在配置区间自动分配 |
+//! | `update(name, patch)` | 逐字段 | patch 三态：未提及=不动；显式 null=解绑；给值=设定。热应用被拒时留下 `invalid_config` 标记，视图健康为 `unhealthy`，旧快照继续服务；返回的视图已包含该裁决 |
 //! | `remove(name)` | 停机 | 删除账本与实例 |
 //! | `start/stop/restart(name)` | 启停 | async：要等端口定态，界面不许阻塞等它 |
 //! | `reallocate_port(name)` | 停机 | 重新分配监听端口（显式动作） |
@@ -64,9 +64,10 @@
 //! | 方法 | 生效 | 说明 |
 //! |---|---|---|
 //! | `rules_list()` | — | 名字数组（顺序即账本顺序） |
-//! | `import_rules(name, text)` | 热 | 覆盖式导入；返回物化文件路径。语法与拒绝规则见 `envboard-engine::rules` 模块文档 |
+//! | `rules_import(req)` | 热 | typed `RulesImportReq`；返回 accepted/skipped/conflicts。语法与拒绝规则见 `envboard-engine::rules` 模块文档 |
+//! | `import_rules(name, text)` | 热 | 兼容包装；返回物化文件路径 |
 //! | `rules_read(name)` | — | 规则正文原文 |
-//! | `rules_delete(name)` | 热 | 绑定它的环境转 rules_missing，不再覆盖任何域名 |
+//! | `rules_delete(name)` | — | 任一环境仍绑定它 → `conflict`，错误消息点名引用环境并要求先解绑；无引用时才删除 |
 //!
 //! ## proxies —— 上游代理账本
 //!

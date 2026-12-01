@@ -1,7 +1,7 @@
 //! SQLite 账本存储（ADR-007）：`state.json` 的权威继任者。
 //!
 //! 接缝是 [`StateRepo`](crate::ports::StateRepo)（load/save 两方法）——管理器
-//! 的 commit/new 一行不改，换存储只换注入的实现。姿势照 QingJian `crates/store`：
+//! 的 transact/new 一行不改，换存储只换注入的实现。姿势照 QingJian `crates/store`：
 //! `Mutex<Connection>` + WAL + `PRAGMA user_version` 的 append-only 迁移。
 //!
 //! 形状：**按实体建表**（environments/rules/proxies 各一行一实体，`ord` 保账本

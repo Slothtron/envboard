@@ -75,7 +75,7 @@ impl Manager {
 
     // ---- 调试会话（工作区级单例）：切换即换代 —— 停旧、清旧、开新 ---- //
 
-    /// 把某环境的 capture 字段设为给定值（热字段；经 commit 走账本与审计事件）。
+    /// 把某环境的 capture 字段设为给定值（热字段；经 transact 走账本与审计事件）。
     fn set_capture_field(&self, name: &str, enabled: bool) -> Result<(), Error> {
         let raw = self.require(name)?;
         let environment = Environment::from_json(&raw)?;

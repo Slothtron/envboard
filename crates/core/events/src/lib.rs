@@ -34,7 +34,7 @@
 //!
 //! ## 词汇表
 //!
-//! 控制面（权威仍是 `state.json`）：`environment/created | updated | deleted`、
+//! 控制面（权威是 `state.db`，事件是可审计的观察）：`environment/created | updated | deleted`、
 //! `rules/imported | deleted`、`engine/applied | rejected`、
 //! `instance/started | stopped | reconciled`、`custom`。
 //! 规则正文**不入事件**：`rules/imported` 只记 rules_name + rules_sha256；
@@ -52,8 +52,9 @@
 //!
 //! ## 写入纪律
 //!
-//! - **控制面单一发射点**：`Manager::commit` 先 save 后 emit；事件写失败不得
-//!   让控制面动作失败 —— WARN + 丢弃计数（门面 `events_dropped()`）。
+//! - **控制面单一发射点**：`Manager::transact` 先 save，再发布内存快照，最后
+//!   emit；事件写失败不得让控制面动作失败 —— WARN + 丢弃计数（门面
+//!   `events_dropped()`）。
 //! - 事件日志按大小轮转（8 MiB，保留一份 `.1`）：写方 open-write-close、
 //!   无长持 fd，rename 轮转安全（与实例日志必须 copytruncate 的约束不同）。
 //! - 新增事件类型 = 枚举加变体 + 登记进 [`KNOWN_CONTROL_KINDS`] /

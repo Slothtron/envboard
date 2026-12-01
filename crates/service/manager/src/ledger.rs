@@ -4,8 +4,8 @@
 //! `trajectory_writer`（指向环境的 `FileLineWriter`）、`allocate_port`
 //! （端口记账：已分配集合 + 随机候选 + 探测挑选）与 `FileLineWriter` 本体。
 //!
-//! 账本读写本身（`new` 的载入校验、`commit` 的先 save 后 emit）留在
-//! manager.rs —— 那是全部写入域共享的唯一发射点，不属于这里。
+//! 账本读写本身（`new` 的载入校验、`transact` 的先 save、发布内存快照再 emit）
+//! 留在 manager.rs —— 那是全部写入域共享的唯一事务入口，不属于这里。
 
 use std::collections::BTreeSet;
 use std::io::Write;

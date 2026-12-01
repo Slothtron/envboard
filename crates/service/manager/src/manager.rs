@@ -15,7 +15,7 @@
 //! * `projection` —— EnvView 投影构造与跨环境对比。
 //!
 //! 本文件只留：`Manager` 结构体与构造（new / with_event_store）、跨域共享的
-//! 私有机制（commit 单一发射点、require/not_found、mark、hot_update_engine、
+//! 私有机制（transact 单一事务入口、require/not_found、mark、hot_update_engine、
 //! verdict）以及读取入口（list / get）。
 //!
 //! 与 v2 的整条"进程监督"链路相比，这里的形状变化：
@@ -27,8 +27,8 @@
 //!   冲突照旧"新建自动重试一次、已持久化只标记"。探测（PortProbe）只服务于
 //!   分配候选挑选，不再是启动前置。
 //! * 热更新 = 装配即生效：insecure_hosts / rules 绑定 / 规则内容 / description
-//!   全部经 apply 同步换快照；失败的旧快照继续服务并把 invalid_config 标出来
-//!   （v2 的 config_error 语义换了载体，纪律不变）。
+//!   全部经 apply 同步换快照；失败留下 invalid_config 标记，视图裁决为 unhealthy，
+//!   旧快照继续服务（v2 的 config_error 语义换了载体，纪律不变）。
 //! * 崩溃 = 任务级：报告 failed → reconcile 按 desired 自动重启。
 //!
 //! 契约里"容易实现错"的规则仍然逐条有测试钉住：端口分配矩阵、desired/actual
@@ -72,9 +72,9 @@ pub struct Manager {
     pub(crate) lifecycle_shards: [Arc<tokio::sync::Mutex<()>>; 64],
     /// 防止两轮 reconcile 交错；环境动作仍按环境分片锁与用户操作互斥。
     pub(crate) reconcile_gate: tokio::sync::Mutex<()>,
-    /// 控制面审计事件日志（E-B：权威仍是 state.json，事件是观察）。
+    /// 控制面审计事件日志（E-B：权威是 state.db，事件是观察）。
     pub(crate) events: ControlEventLog,
-    /// 账本代次：每次 commit +1（SSE 客户端用它跳过未变更的快照轮询）。
+    /// 账本代次：每次 transact 提交成功 +1（读侧可据此跳过未变更的快照轮询）。
     pub(crate) generation: AtomicU64,
     /// 调试会话目标（工作区级单例）：同一时刻至多一个环境在抓包。
     pub(crate) debug_target: Mutex<Option<String>>,
@@ -279,8 +279,8 @@ impl Manager {
         )
     }
 
-    /// 热应用：同步换快照。失败留标记（invalid_config，旧快照继续服务）；
-    /// 成功清标记 —— v2 的 config_error 语义换到内存通道，纪律不变。
+    /// 热应用：同步换快照。失败留 invalid_config 标记，视图裁决为 unhealthy，
+    /// 旧快照继续服务；成功清标记。
     pub(crate) fn hot_update_engine(&self, name: &str) -> Result<(), Error> {
         let handle = self.handles.lock().unwrap().get(name).cloned();
         let Some(handle) = handle else {

@@ -4,7 +4,7 @@
 //! `reconcile_rules`，以及本域私有的物化与对账机制（ensure_rules_file、
 //! reconcile_rules_locked、environments_bound_locked）。
 //!
-//! 账本是唯一真相：`state.json` 里的 rendered 是权威文本，物化文件
+//! 账本是唯一真相：`state.db` 里的 rendered 是权威文本，物化文件
 //! （`rules_dir/<name>.rules`）只是它的投影，缺了或坏了由对账自愈。
 
 use std::path::PathBuf;
@@ -15,25 +15,39 @@ use envboard_engine::{Error, ErrorCode, LogLevel};
 use crate::manager::Manager;
 use crate::state::{PersistedState, StoredRules};
 use envboard_events::ControlEvent;
+use envboard_protocol::RulesImportResult;
 
 impl Manager {
+    /// 导入规则并返回物化路径。兼容旧调用方；新界面应使用 [`Manager::import_rules_result`]。
+    pub fn import_rules(&self, name: &str, source_text: &str) -> Result<PathBuf, Error> {
+        let result = self.import_rules_result(name, source_text)?;
+        Ok(self.config.rules_path(&result.name))
+    }
+
     /// 导入规则：解析 → 规范化渲染 → 记入账本 → 物化落盘（0600）→ 热应用。
     ///
-    /// 账本是唯一真相：同名再导入就是覆盖；绑定它且在跑的环境当场换快照
-    /// （v2 靠注入器轮询文件达成，v3 是同步 apply —— 这就是"规则内容热生效"）。
-    /// 非法内容不让整次导入失败是有意的：一个笔误不该让其余几百条一起报废。
-    pub fn import_rules(&self, name: &str, source_text: &str) -> Result<PathBuf, Error> {
+    /// 账本是唯一真相：同名再导入就是覆盖；绑定它且在跑的环境当场换快照。
+    /// 非法行会被跳过并计入结果，不会让其余条目一起报废。物化或热应用失败时
+    /// 账本可能已经提交，调用方必须以重新读取到的账本内容为准。
+    pub fn import_rules_result(
+        &self,
+        name: &str,
+        source_text: &str,
+    ) -> Result<RulesImportResult, Error> {
         envboard_engine::domain::validate_rules_name(name)?;
         let import = envboard_engine::rules::parse_hosts_text(source_text);
         let rendered = envboard_engine::rules::render_rules(&import.entries, name)?;
+        let entries = import.accepted();
+        let skipped = import.skipped.len();
+        let conflicts = import.conflicts.len();
 
         let entry = StoredRules {
             name: name.to_string(),
             source: None,
             rendered: rendered.clone(),
-            entries: import.accepted(),
-            skipped: import.skipped.len(),
-            conflicts: import.conflicts.len(),
+            entries,
+            skipped,
+            conflicts,
             imported_at: self.clock.now_unix(),
         };
 
@@ -71,16 +85,18 @@ impl Manager {
         self.logger.log(
             LogLevel::Info,
             &format!(
-                "imported rules {name}: {} entries, {} skipped, {} conflict(s)",
-                import.accepted(),
-                import.skipped.len(),
-                import.conflicts.len()
+                "imported rules {name}: {entries} entries, {skipped} skipped, {conflicts} conflict(s)"
             ),
         );
         for env in affected {
             self.hot_update_engine(env)?;
         }
-        Ok(path)
+        Ok(RulesImportResult {
+            name: name.to_string(),
+            entries,
+            skipped,
+            conflicts,
+        })
     }
 
     /// 规则库清单（从账本读，不依赖物化文件是否存在）。
@@ -108,7 +124,8 @@ impl Manager {
         ))
     }
 
-    /// 删除规则。被任何环境绑定时拒绝 —— 否则那个环境会静默失去覆盖。
+    /// 删除规则。被任何环境绑定时返回 conflict，并在消息中点名引用环境、
+    /// 要求先解绑 —— 否则那个环境会静默失去覆盖。
     pub fn rules_delete(&self, name: &str) -> Result<(), Error> {
         envboard_engine::domain::validate_rules_name(name)?;
         let name = name.to_string();

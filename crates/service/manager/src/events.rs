@@ -1,8 +1,9 @@
-//! 控制面审计事件日志（E-B：`state.json` 仍是权威，事件是可审计的观察）。
+//! 控制面审计事件日志（E-B：`state.db` 仍是权威，事件是可审计的观察）。
 //!
 //! * `<state_dir>/events.jsonl`：首行 version header，随后每行一个
 //!   `Envelope<ControlEvent>`；append-only、单写者（Manager 内部串行）。
-//! * **先 state 后事件**：发射点全部在 `Manager::commit` 里，save 成功才 emit。
+//! * **先 state 后事件**：发射点全部在 `Manager::transact` 里，save 成功并发布
+//!   内存快照后才 emit。
 //! * **事件写失败不阻断控制面**：磁盘满/权限只留 WARN + 计数（丢弃计数进
 //!   `/api/status`）—— 事件是观察，不是权威，不能反过来卡住权威的写入。
 //! * 体积封顶：超过 `max_event_bytes` 就地轮转（writer 每次追加都是

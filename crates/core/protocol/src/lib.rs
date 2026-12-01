@@ -550,10 +550,20 @@ pub struct EnvPatchReq {
     pub mitm_hosts: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proxy_user: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proxy_password: Option<String>,
+    /// 缺省保留原值；显式 null 清除；给值设定。与 proxy_password 同生共死。
+    #[serde(
+        default,
+        with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub proxy_user: Option<Option<String>>,
+    /// 缺省保留原值；显式 null 清除；给值设定。与 proxy_user 同生共死。
+    #[serde(
+        default,
+        with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub proxy_password: Option<Option<String>>,
 }
 
 /// `POST /api/proxies` 请求体（put 语义：同名覆盖）。凭据只进不出。
@@ -577,6 +587,15 @@ pub struct RulesImportReq {
     pub name: String,
     #[serde(default)]
     pub text: String,
+}
+
+/// 规则导入结果：条目数来自引擎解析，跳过行与冲突不会被包装成“全部合法”。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RulesImportResult {
+    pub name: String,
+    pub entries: usize,
+    pub skipped: usize,
+    pub conflicts: usize,
 }
 
 /// `POST /api/debug` 请求体。
@@ -766,10 +785,32 @@ mod tests {
         assert_eq!(full.upstream, None);
     }
 
+    #[test]
+    fn rules_import_result_round_trips_counts() {
+        let result = RulesImportResult {
+            name: "corp".to_owned(),
+            entries: 3,
+            skipped: 2,
+            conflicts: 1,
+        };
+        let encoded = serde_json::to_value(&result).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({"name":"corp","entries":3,"skipped":2,"conflicts":1})
+        );
+        assert_eq!(
+            serde_json::from_value::<RulesImportResult>(encoded).unwrap(),
+            result
+        );
+    }
+
     /// 未知字段响亮拒绝（与 domain KNOWN_FIELDS 契约同向）。
     #[test]
     fn request_dtos_reject_unknown_fields() {
         let error = serde_json::from_str::<EnvCreateReq>(r#"{"name":"dev","nope":1}"#).unwrap_err();
+        assert!(error.to_string().contains("nope"), "{error}");
+        let error =
+            serde_json::from_str::<EnvPatchReq>(r#"{"description":"dev","nope":1}"#).unwrap_err();
         assert!(error.to_string().contains("nope"), "{error}");
         let error =
             serde_json::from_str::<ProxyPutReq>(r#"{"name":"corp","host":"h","strict":true}"#)
@@ -786,6 +827,43 @@ mod tests {
         assert_eq!(cleared.rules, Some(None));
         let bound: EnvPatchReq = serde_json::from_str(r#"{"rules":"beta"}"#).unwrap();
         assert_eq!(bound.rules, Some(Some("beta".into())));
+    }
+
+    /// 环境鉴权凭据也必须保住三态，且显式 null 不能被序列化阶段吞掉。
+    #[test]
+    fn env_patch_credentials_distinguish_absent_null_and_value() {
+        let absent: EnvPatchReq = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.proxy_user, None);
+        assert_eq!(absent.proxy_password, None);
+        assert_eq!(serde_json::to_value(absent).unwrap(), serde_json::json!({}));
+
+        let cleared: EnvPatchReq =
+            serde_json::from_str(r#"{"proxy_user":null,"proxy_password":null}"#).unwrap();
+        assert_eq!(cleared.proxy_user, Some(None));
+        assert_eq!(cleared.proxy_password, Some(None));
+        let encoded = serde_json::to_value(&cleared).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({"proxy_user": null, "proxy_password": null})
+        );
+        assert_eq!(
+            serde_json::from_value::<EnvPatchReq>(encoded).unwrap(),
+            cleared
+        );
+
+        let bound: EnvPatchReq =
+            serde_json::from_str(r#"{"proxy_user":"alice","proxy_password":"s3cret"}"#).unwrap();
+        assert_eq!(bound.proxy_user, Some(Some("alice".into())));
+        assert_eq!(bound.proxy_password, Some(Some("s3cret".into())));
+        let encoded = serde_json::to_value(&bound).unwrap();
+        assert_eq!(
+            encoded,
+            serde_json::json!({"proxy_user": "alice", "proxy_password": "s3cret"})
+        );
+        assert_eq!(
+            serde_json::from_value::<EnvPatchReq>(encoded).unwrap(),
+            bound
+        );
     }
 
     /// 记录本体（typed）序列化出来的 wire 形状必须与历史 JSON v2 逐键一致：

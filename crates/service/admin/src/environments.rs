@@ -16,13 +16,15 @@ impl AdminService {
 
     /// `POST /api/environments`：请求体是 typed `EnvCreateReq`（`deny_unknown_fields`
     /// 的形状校验在反序列化时就完成，适配器解码失败即 `invalid_config`）。
+    /// 新环境持久化为 desired=stopped，不启动实例。
     pub fn create(&self, request: &EnvCreateReq) -> Result<EnvView, Error> {
         let body = Self::ledger_value(request)?;
         self.manager.create(&body)
     }
 
     /// `PATCH /api/environments/:name`：三态（未提及 / 显式 null / 给值）由
-    /// `EnvPatchReq` 保住，语义校验在 domain merge。
+    /// `EnvPatchReq` 保住，语义校验在 domain merge。热应用被拒时留下
+    /// invalid_config 标记，返回视图为 unhealthy，旧快照继续服务。
     pub fn update(&self, name: &str, patch: &EnvPatchReq) -> Result<EnvView, Error> {
         let body = Self::ledger_value(patch)?;
         self.manager.update(name, &body)

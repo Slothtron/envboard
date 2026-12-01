@@ -7,7 +7,7 @@
 //! （require_known_rules / require_known_upstream）与账本内环境替换
 //! （replace_environment*）。
 //!
-//! 跨域共享的私有机制（commit、mark、hot_update_engine、require、view_of、
+//! 跨域共享的私有机制（transact、mark、hot_update_engine、require、view_of、
 //! engine_spec_locked、allocate_port）不在这里，见 manager.rs 与各所属域。
 
 use std::collections::BTreeSet;
@@ -27,7 +27,7 @@ const SETTLE_BUDGET: Duration = Duration::from_secs(5);
 const SETTLE_POLL: Duration = Duration::from_millis(10);
 
 impl Manager {
-    /// 新建环境。listen.port 缺省时自动分配。
+    /// 新建环境并持久化为 desired=stopped，不启动实例。listen.port 缺省时自动分配。
     pub fn create(&self, input: &Value) -> Result<EnvView, Error> {
         let object = input.as_object().cloned().ok_or_else(|| {
             Error::invalid_config(

@@ -642,7 +642,12 @@ fn rules_delete_refuses_a_bound_rule() {
 fn import_rules_normalizes_writes_and_tightens_permissions() {
     let harness = Harness::new();
     let messy = "b.example.com 10.0.0.2\n10.0.0.1 a.example.com\n# comment\nnonsense\n";
-    let path = harness.manager.import_rules("beta", messy).unwrap();
+    let result = harness.manager.import_rules_result("beta", messy).unwrap();
+    assert_eq!(result.name, "beta");
+    assert_eq!(result.entries, 2);
+    assert_eq!(result.skipped, 1);
+    assert_eq!(result.conflicts, 0);
+    let path = harness.manager.config().rules_path("beta");
 
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(written.contains("10.0.0.1 a.example.com"));

@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use envboard_host::HostOptions;
-use envboard_protocol::EnvCreateReq;
+use envboard_protocol::{EnvCreateReq, EnvPatchReq};
 
 /// 只给名字的建请求（端口交给管理器随机分）。
 fn named(name: &str) -> EnvCreateReq {
@@ -55,10 +55,17 @@ fn list_read_write_round_trip() {
         // 空账本：一个环境都没有，界面的空态就是这一帧。
         assert!(admin.list().expect("list").is_empty());
 
-        // 建两条（端口由管理器在区间里随机分）。
-        let a = admin.create(&named("alpha")).expect("create alpha");
+        // 建两条（端口由管理器在区间里随机分）；alpha 带环境鉴权，供停机后清除。
+        let alpha = EnvCreateReq {
+            proxy_user: Some("alice".into()),
+            proxy_password: Some("s3cret".into()),
+            ..named("alpha")
+        };
+        let a = admin.create(&alpha).expect("create alpha");
         let b = admin.create(&named("beta")).expect("create beta");
         assert_eq!(a.health, "stopped");
+        assert!(a.proxy_auth_enabled);
+        assert!(!serde_json::to_string(&a).unwrap().contains("s3cret"));
         assert_ne!(a.listen.port, b.listen.port, "两个环境不该分到同一个端口");
 
         // 起 alpha：start 之后 get 看到的必须是 running（不是 starting 的旧值）。
@@ -73,6 +80,30 @@ fn list_read_write_round_trip() {
         let (cursor_after, rows) = admin.snapshot().expect("snapshot");
         assert!(cursor_after > cursor_before, "账本代次应当前进");
         assert_eq!(rows.len(), 2);
+
+        // typed PATCH 经 Admin 转账本 JSON：缺省保留鉴权，显式 null 清除两端凭据。
+        let preserved = admin
+            .update("alpha", &EnvPatchReq::default())
+            .expect("patch without credentials");
+        assert!(preserved.proxy_auth_enabled, "未提及的凭据必须保留");
+        let cleared = admin
+            .update(
+                "alpha",
+                &EnvPatchReq {
+                    proxy_user: Some(None),
+                    proxy_password: Some(None),
+                    ..Default::default()
+                },
+            )
+            .expect("clear environment credentials");
+        assert!(!cleared.proxy_auth_enabled);
+        assert_eq!(cleared.health, "stopped");
+        assert!(
+            !admin
+                .get("alpha")
+                .expect("get cleared alpha")
+                .proxy_auth_enabled
+        );
 
         // 错误信封：重名、坏名字都必须是 Error（code + message），不是 panic。
         let dup = admin.create(&named("beta")).unwrap_err();

@@ -248,7 +248,7 @@ impl ManagerConfig {
         self.state_dir.join(layout::UI_PREFS_FILE)
     }
 
-    /// 控制面审计事件日志（E-B：权威在 state.json，事件是观察）。
+    /// 控制面审计事件日志（E-B：权威在 state.db，事件是观察）。
     pub fn events_file(&self) -> PathBuf {
         self.state_dir.join(layout::EVENTS_FILE)
     }
