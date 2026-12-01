@@ -22,7 +22,45 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  windows-x64:
+  # 发布门禁与产物构建分开：验证失败时既不构建、也不签名/上传 Release 产物。
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # 与 rust-toolchain.toml 钉死的版本一致。
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: clippy, rustfmt
+
+      # GitHub runner 的 Cargo 缓存可能是空的：先按锁文件取全依赖，后续验证才能
+      # 保持 mise.toml 的 --locked --offline 口径，而不是在干净机器上误报缺包。
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
+      # 与 mise.toml 的 verify-rust / verify-contract 保持一致；Cargo 调用沿用
+      # --locked --offline 的验收口径（clippy 同 verify-clippy，只加 --offline）。
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --offline -- -D warnings
+
+      - name: Check all targets
+        run: cargo check --workspace --all-targets --locked --offline
+
+      - name: Test workspace
+        run: cargo test --workspace --locked --offline
+
+      - name: Test contracts
+        run: cargo test -p envboard-contract-tests --locked --offline
+
+      - name: Build rustdoc
+        run: cargo doc --workspace --no-deps --locked --offline
+
+  build:
+    needs: verify
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -82,6 +120,181 @@ jobs:
           rm -rf dist/portable
           ls -lh dist
           powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'dist/envboard-portable.zip')).Entries | ForEach-Object { \$_.FullName }"
+
+      # 默认特征发布物冒烟。故意设置 NG_GOLDEN=1：若 harness 探针误入发布构建，
+      # 宿主不会启动、state.db 不会出现，下面会直接失败。只守可稳定观测的启动契约；
+      # 托盘菜单、IME、像素 golden、真实代理流量和正常退出收摊仍由座席真机走查。
+      - name: Smoke test release artifacts
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = Join-Path $env:RUNNER_TEMP ("envboard-release-smoke-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $root | Out-Null
+
+          $windowProbe = @(
+            'using System;'
+            'using System.Runtime.InteropServices;'
+            'using System.Text;'
+            ''
+            'public static class EnvboardSmokeWindow {'
+            '    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);'
+            '    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);'
+            '    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);'
+            '    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);'
+            '    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]'
+            '    private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);'
+            '    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);'
+            ''
+            '    [StructLayout(LayoutKind.Sequential)]'
+            '    private struct Rect { public int Left; public int Top; public int Right; public int Bottom; }'
+            ''
+            '    public static IntPtr Find(uint processId) {'
+            '        IntPtr found = IntPtr.Zero;'
+            '        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {'
+            '            uint owner;'
+            '            GetWindowThreadProcessId(hWnd, out owner);'
+            '            if (owner != processId || !IsWindowVisible(hWnd)) return true;'
+            '            var title = new StringBuilder(256);'
+            '            GetWindowText(hWnd, title, title.Capacity);'
+            '            if (title.ToString().IndexOf("envboard", StringComparison.OrdinalIgnoreCase) < 0) return true;'
+            '            Rect rect;'
+            '            if (!GetWindowRect(hWnd, out rect)) return true;'
+            '            if (rect.Right - rect.Left < 640 || rect.Bottom - rect.Top < 480) return true;'
+            '            found = hWnd;'
+            '            return false;'
+            '        }, IntPtr.Zero);'
+            '        return found;'
+            '    }'
+            '}'
+          ) -join "`n"
+          Add-Type -TypeDefinition $windowProbe
+
+          function Test-SqliteHeader([string] $path) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+            try {
+              $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+              try {
+                $bytes = New-Object byte[] 16
+                $read = $stream.Read($bytes, 0, $bytes.Length)
+                if ($read -ne 16) { return $false }
+                return [Text.Encoding]::ASCII.GetString($bytes, 0, 15) -eq "SQLite format 3" -and $bytes[15] -eq 0
+              } finally { $stream.Dispose() }
+            } catch { return $false }
+          }
+
+          function Wait-Ready {
+            param(
+              [System.Diagnostics.Process] $process,
+              [string] $stateDir,
+              [string] $stderrLog
+            )
+            $deadline = [DateTime]::UtcNow.AddSeconds(45)
+            $db = Join-Path $stateDir "state.db"
+            while ([DateTime]::UtcNow -lt $deadline) {
+              $process.Refresh()
+              if ($process.HasExited) {
+                throw "envboard exited before smoke checks completed (exit code $($process.ExitCode))."
+              }
+              $window = [EnvboardSmokeWindow]::Find([uint32] $process.Id)
+              $hostReady = (Test-Path -LiteralPath $stderrLog -PathType Leaf) -and [bool] (Select-String -LiteralPath $stderrLog -Encoding UTF8 -SimpleMatch "宿主已就绪" -Quiet -ErrorAction SilentlyContinue)
+              $dbReady = Test-SqliteHeader $db
+              if ($window -ne [IntPtr]::Zero -and $hostReady -and $dbReady) {
+                return [pscustomobject]@{ Window = $window; StateDb = $db }
+              }
+              Start-Sleep -Milliseconds 250
+            }
+            throw "Timed out waiting for window, host readiness log, and SQLite state.db under '$stateDir'."
+          }
+
+          function Stop-App([System.Diagnostics.Process] $process) {
+            if ($null -eq $process) { return }
+            $process.Refresh()
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              if (-not $process.WaitForExit(10000)) {
+                throw "Could not stop envboard process $($process.Id)."
+              }
+            }
+            $process.Dispose()
+          }
+
+          function Show-Logs([string] $stdoutLog, [string] $stderrLog) {
+            foreach ($log in @($stdoutLog, $stderrLog)) {
+              if (Test-Path -LiteralPath $log -PathType Leaf) {
+                Write-Host "--- $log ---"
+                Get-Content -LiteralPath $log -Encoding UTF8
+              }
+            }
+          }
+
+          function Invoke-Smoke {
+            param([string] $exe, [string] $stateDir, [string] $name)
+            $caseDir = Join-Path $root $name
+            New-Item -ItemType Directory -Path $caseDir -Force | Out-Null
+            $stdoutLog = Join-Path $caseDir "stdout.log"
+            $stderrLog = Join-Path $caseDir "stderr.log"
+            $process = $null
+            try {
+              $startArgs = @{
+                FilePath = $exe
+                WorkingDirectory = $caseDir
+                PassThru = $true
+                RedirectStandardOutput = $stdoutLog
+                RedirectStandardError = $stderrLog
+              }
+              $process = Start-Process @startArgs
+              $ready = Wait-Ready $process $stateDir $stderrLog
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              if ($process.HasExited) { throw "envboard exited just after becoming ready." }
+              Write-Host "$name startup OK: pid=$($process.Id), window=$($ready.Window), state.db=$($ready.StateDb)"
+            } catch {
+              Show-Logs $stdoutLog $stderrLog
+              throw
+            } finally {
+              Stop-App $process
+            }
+            if (-not (Test-SqliteHeader (Join-Path $stateDir "state.db"))) {
+              throw "$name did not leave a valid SQLite state.db."
+            }
+          }
+
+          # 清掉宿主可能带入的测试开关，再故意只留 NG_GOLDEN=1。
+          [Environment]::GetEnvironmentVariables("Process").Keys |
+            Where-Object { $_ -like "NG_*" } |
+            ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
+          $env:NG_GOLDEN = "1"
+          $env:RUST_LOG = "info"
+
+          try {
+            # 1) 裸 exe：ENVBOARD_STATE_DIR 必须把整套状态带离 %LOCALAPPDATA%。
+            $standaloneDir = Join-Path $root "standalone-state"
+            $env:ENVBOARD_STATE_DIR = $standaloneDir
+            Invoke-Smoke (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.exe") $standaloneDir "standalone"
+
+            # 2) 便携包：解压后不设 ENVBOARD_STATE_DIR，数据必须落在 exe 旁。
+            $portableDir = Join-Path $root "portable"
+            Expand-Archive -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard-portable.zip") -DestinationPath $portableDir
+            $portableExe = Join-Path $portableDir "envboard.exe"
+            if (-not (Test-Path -LiteralPath $portableExe -PathType Leaf)) { throw "portable zip is missing envboard.exe" }
+            if (-not (Test-Path -LiteralPath (Join-Path $portableDir "envboard.portable") -PathType Leaf)) { throw "portable zip is missing envboard.portable" }
+            $releasedHash = (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.exe") -Algorithm SHA256).Hash
+            $portableHash = (Get-FileHash -LiteralPath $portableExe -Algorithm SHA256).Hash
+            if ($releasedHash -ne $portableHash) { throw "portable zip contains a different envboard.exe" }
+
+            Remove-Item Env:ENVBOARD_STATE_DIR -ErrorAction SilentlyContinue
+            $isolatedLocalAppData = Join-Path $root "local-app-data"
+            $env:LOCALAPPDATA = $isolatedLocalAppData
+            $portableStateDir = Join-Path $portableDir "envboard-data"
+            Invoke-Smoke $portableExe $portableStateDir "portable"
+            if (Test-Path -LiteralPath (Join-Path $isolatedLocalAppData "envboard")) {
+              throw "portable run fell back to LOCALAPPDATA instead of envboard-data"
+            }
+            Write-Host "Release artifact smoke checks passed."
+          } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+          }
 
       # 完整性 + 供应链可审计（SOP §5）：SHA256SUMS 覆盖全部产物，cosign keyless
       # 逐个签名（含 SHA256SUMS 本身）。.sigstore 随 dist/* 进 artifact 与 Release。

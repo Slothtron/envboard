@@ -22,12 +22,18 @@ workflow 对带预发布段的版本号（`X.Y.Z-preview.N` 等）**直接失败
 
 1. 推标签（或手动 `workflow_dispatch`，只出构建产物、不建 Release）；
 2. 从根 `Cargo.toml` 读版本号，带预发布段即失败；
-3. 在 `windows-latest` 上安装 Rust 1.98（与 `rust-toolchain.toml` 一致）；
-4. `cargo build -p envboard-nsh --release --locked`（默认特征，`harness` 探针不进发布物）；
-5. 收集产物：`target/release/envboard-nsh.exe` 改名为 `envboard.exe`（发布名是产品
+3. **发布门禁**：独立 verify job 依次跑 fmt、clippy、check、workspace test、
+   contract test 与 rustdoc；任一失败则不构建、不签名、不上传；
+4. 在 `windows-latest` 上安装 Rust 1.98（与 `rust-toolchain.toml` 一致）；
+5. `cargo build -p envboard-nsh --release --locked`（默认特征，`harness` 探针不进发布物）；
+6. 收集产物：`target/release/envboard-nsh.exe` 改名为 `envboard.exe`（发布名是产品
    身份，crate 二进制名只是构建产物名），再把「exe + `envboard.portable` 标记」
-   打成便携 zip，上传 artifact；
-6. 打标签时创建 GitHub Release。
+   打成便携 zip；
+7. **默认产物冒烟**：隔离 `ENVBOARD_STATE_DIR` 启动裸 exe，并解压便携包验证
+   `envboard-data`；故意设置 `NG_GOLDEN=1`，若 harness 探针误入发布构建则不会启动宿主；
+8. 打校验和、cosign 签名，上传 artifact；打标签时创建 GitHub Release。
+
+托盘菜单、中文 IME、像素 golden 与真实代理流量仍由座席真机走查覆盖，不由 CI 冒烟替代。
 
 标签与版本号必须一致：workflow 会核对 `v$version` 与 `Cargo.toml` 的
 `[workspace.package] version`，不一致直接失败。版本触点共三处，缺一会漂移：
