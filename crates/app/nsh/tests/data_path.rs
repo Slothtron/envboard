@@ -73,6 +73,30 @@ fn list_read_write_round_trip() {
         assert_eq!(started.health, "running", "启动后应为 running：{started:?}");
         assert_eq!(admin.get("alpha").expect("get").health, "running");
 
+        // 运行中的停机字段必须整单拒绝，界面不能暗示热字段已经保存。
+        for patch in [
+            EnvPatchReq {
+                name: Some("renamed".to_owned()),
+                ..Default::default()
+            },
+            EnvPatchReq {
+                listen: Some(envboard_protocol::ListenReq {
+                    host: Some("127.0.0.1".to_owned()),
+                    port: Some(a.listen.port + 1),
+                }),
+                ..Default::default()
+            },
+            EnvPatchReq {
+                proxy_user: Some(Some("new".to_owned())),
+                proxy_password: Some(Some("new-pass".to_owned())),
+                ..Default::default()
+            },
+        ] {
+            let error = admin.update("alpha", &patch).unwrap_err();
+            assert_eq!(error.code.as_str(), "conflict", "停机字段运行中必须拒绝");
+        }
+        assert_eq!(admin.get("alpha").expect("still alpha").name, "alpha");
+
         // 快照带代次：写操作之后代次必须变（界面靠它省掉无差异重绘）。
         let (cursor_before, _) = admin.snapshot().expect("snapshot");
         let stopped = admin.stop("alpha").await.expect("stop alpha");
@@ -104,6 +128,23 @@ fn list_read_write_round_trip() {
                 .expect("get cleared alpha")
                 .proxy_auth_enabled
         );
+
+        // 停机后可整体替换 listen，并用 [] 清空域名列表（不是省略字段）。
+        let changed = admin
+            .update(
+                "alpha",
+                &EnvPatchReq {
+                    listen: Some(envboard_protocol::ListenReq {
+                        host: Some("127.0.0.1".to_owned()),
+                        port: Some(19999),
+                    }),
+                    insecure_hosts: Some(vec![]),
+                    ..Default::default()
+                },
+            )
+            .expect("full listen and empty list");
+        assert_eq!(changed.listen.port, 19999);
+        assert!(changed.insecure_hosts.is_empty());
 
         // 错误信封：重名、坏名字都必须是 Error（code + message），不是 panic。
         let dup = admin.create(&named("beta")).unwrap_err();

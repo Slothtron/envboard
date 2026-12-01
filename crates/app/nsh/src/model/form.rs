@@ -4,6 +4,9 @@
 
 use envboard_protocol::{EnvCreateReq, EnvPatchReq, EnvView, ListenReq, ProxyPutReq, ProxyView};
 
+/// PATCH 三态：缺省不动、显式 null 清除、给值设置。
+type TriState = Option<Option<String>>;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnvDraft {
     pub name: String,
@@ -59,6 +62,10 @@ impl EnvDraft {
             clear_auth: false,
             original: Some(view.clone()),
         }
+    }
+
+    pub fn is_editing(&self) -> bool {
+        self.original.is_some()
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -345,15 +352,12 @@ fn patch_credentials(
     user: &str,
     password: &str,
     clear_auth: bool,
-) -> Result<(Option<Option<String>>, Option<Option<String>>), String> {
+) -> Result<(TriState, TriState), String> {
     if clear_auth {
         return Ok((Some(None), Some(None)));
     }
     let (user, password) = credential_pair(user, password)?;
-    Ok((
-        user.map(|value| Some(value)),
-        password.map(|value| Some(value)),
-    ))
+    Ok((user.map(Some), password.map(Some)))
 }
 
 fn put_credentials(

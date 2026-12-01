@@ -21,6 +21,7 @@ use crate::feedback::{Channel, Feedback, Notice};
 use crate::model::{
     self, Env, Health,
     catalog::{ProxiesState, ProxyDraft, ProxyEditor, RuleDraft, RuleEditor, RulesState},
+    form::{EnvDraft, EnvEditor},
 };
 use crate::prefs::{self, ThemeChoice};
 use crate::service;
@@ -57,6 +58,8 @@ pub struct Ctx {
     pub proxies: Signal<ProxiesState>,
     /// 新建 / 编辑代理模态；`None` 表示未打开。
     pub proxy_editor: Signal<Option<ProxyEditor>>,
+    /// 新建 / 编辑环境模态；`None` 表示未打开。
+    pub env_editor: Signal<Option<EnvEditor>>,
 }
 
 impl Ctx {
@@ -180,32 +183,6 @@ pub fn act(cx: Ctx, name: String, health: Health) {
 pub fn open_drawer(cx: Ctx, name: String) {
     cx.selected.set(Some(name));
     cx.drawer.set(true);
-}
-
-/// 新建：名字按现有数量顺延，端口交给管理器在区间里随机分（界面不编端口）。
-/// 新建的环境是**停止态**：让用户先看一眼配置再启动，不做“建完就在跑”的惊喜。
-pub fn create(cx: Ctx) {
-    let next = {
-        let envs = cx.envs.get();
-        let mut n = envs.len() + 1;
-        let existing: Vec<String> = envs.iter().map(|e| e.name.clone()).collect();
-        while existing.iter().any(|name| name == &format!("env-{n:02}")) {
-            n += 1;
-        }
-        format!("env-{n:02}")
-    };
-    match service::create(&envboard_protocol::EnvCreateReq {
-        name: next,
-        ..Default::default()
-    }) {
-        Ok(_) => {
-            refresh(cx);
-            succeed(cx, "已新建环境");
-        }
-        Err(error) => {
-            fail(cx, error);
-        }
-    }
 }
 
 pub fn remove(cx: Ctx, name: String) {
@@ -753,6 +730,124 @@ fn delete_proxy(cx: Ctx, name: String) {
     });
 }
 
+// ---- 环境表单 --------------------------------------------------------------
+
+pub fn new_env(cx: Ctx) {
+    if cx.env_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.env_editor.set(Some(EnvEditor::new(EnvDraft::new())));
+}
+
+/// 编辑从typed `EnvView` 重建草稿；读失败只报错，不拿列表里的展示模型猜字段。
+pub fn open_env_editor(cx: Ctx, name: String) {
+    if cx.env_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.env_editor.set(Some(EnvEditor {
+        draft: EnvDraft::new(),
+        busy: true,
+    }));
+    let load_name = name.clone();
+    detached(async move {
+        match service::get(load_name.clone()).await {
+            Ok(Ok(view)) => {
+                let draft = EnvDraft::from_view(&view);
+                cx.env_editor.set(Some(EnvEditor::new(draft)));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+            }
+            Ok(Err(error)) => {
+                cx.env_editor.set(None);
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                cx.env_editor.set(None);
+                fail_page(
+                    cx,
+                    Error::internal_error("环境配置读取失败：回传通道已断开"),
+                );
+            }
+        }
+    });
+}
+
+pub fn save_env(cx: Ctx) {
+    let Some(mut editor) = cx.env_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    let editing = editor.draft.is_editing();
+    let name = editor.draft.name.clone();
+    editor.busy = true;
+    cx.env_editor.set(Some(editor.clone()));
+    if editing {
+        let patch = match editor.draft.to_patch() {
+            Ok(patch) => patch,
+            Err(message) => {
+                finish_env_failure(cx, Error::invalid_config("environment.form", message));
+                return;
+            }
+        };
+        detached(async move {
+            match service::update(name.clone(), patch).await {
+                Ok(Ok(_)) => {
+                    cx.env_editor.set(None);
+                    refresh(cx);
+                    refresh_rules(cx);
+                    refresh_proxies(cx);
+                    succeed(cx, format!("环境 {name} 已更新"));
+                }
+                Ok(Err(error)) => finish_env_failure(cx, error),
+                Err(_) => finish_env_failure(cx, Error::internal_error("保存失败：回传通道已断开")),
+            }
+        });
+    } else {
+        let create = match editor.draft.to_create() {
+            Ok(create) => create,
+            Err(message) => {
+                finish_env_failure(cx, Error::invalid_config("environment.form", message));
+                return;
+            }
+        };
+        detached(async move {
+            match service::create(&create) {
+                Ok(view) => {
+                    let name = view.name;
+                    cx.env_editor.set(None);
+                    refresh(cx);
+                    succeed(cx, format!("环境 {name} 已新建（停止态）"));
+                }
+                Err(error) => finish_env_failure(cx, error),
+            }
+        });
+    }
+}
+
+fn finish_env_failure(cx: Ctx, error: Error) {
+    cx.env_editor.update(|editor| {
+        if let Some(editor) = editor {
+            editor.busy = false;
+        }
+    });
+    fail_page(cx, error);
+}
+
+pub fn close_env(cx: Ctx) {
+    let Some(editor) = cx.env_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    if editor.draft.is_dirty() {
+        cx.confirm.set(Some(Confirm::discard_env()));
+    } else {
+        cx.env_editor.set(None);
+    }
+}
+
 // ---- 确认框 ----------------------------------------------------------------
 //
 // 破坏性动作**只有一处需要确认**：删除环境（不可逆）。其余“看着危险”的动作
@@ -763,6 +858,7 @@ fn delete_proxy(cx: Ctx, name: String) {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Ask {
     DeleteEnv(String),
+    DiscardEnv,
     DeleteRule(String),
     DiscardRule,
     DeleteProxy(String),
@@ -797,6 +893,17 @@ impl Confirm {
             ),
             irreversible: true,
             confirm_label: "删除".to_owned(),
+        }
+    }
+
+    pub fn discard_env() -> Self {
+        Self {
+            ask: Ask::DiscardEnv,
+            title: "放弃未保存的环境修改？".to_owned(),
+            note: "不可撤销".to_owned(),
+            body: "当前表单里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            irreversible: true,
+            confirm_label: "放弃修改".to_owned(),
         }
     }
 
@@ -906,6 +1013,7 @@ pub fn run_confirm(cx: Ctx) {
     cx.confirm.set(None);
     match confirm.ask {
         Ask::DeleteEnv(name) => remove(cx, name),
+        Ask::DiscardEnv => cx.env_editor.set(None),
         Ask::DeleteRule(name) => delete_rule(cx, name),
         Ask::DiscardRule => cx.rule_editor.set(None),
         Ask::DeleteProxy(name) => delete_proxy(cx, name),

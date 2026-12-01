@@ -124,7 +124,7 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
         .child(ui::btn_subtle("刷新", move || actions::refresh_now(ctx)))
         .child(ui::spacer(6.0))
         .child(ui::btn_primary("新建环境", move || {
-            actions::create(ctx)
+            actions::new_env(ctx)
         }))
 }
 
@@ -521,6 +521,10 @@ fn drawer_footer(ctx: Ctx, name: Signal<String>) -> impl IntoElement {
             ctx.drawer.set(false);
         }))
         .child(view().flex_1())
+        .child(ui::btn_subtle("编辑配置", move || {
+            actions::open_env_editor(ctx, name.get())
+        }))
+        .child(ui::spacer(8.0))
         // 删除不直接做：先弹确认（全仓唯一不可逆的动作，也是唯一用胭脂填充的按钮）。
         .child(ui::btn_text("删除环境", t::critical, move || {
             actions::ask(ctx, actions::Confirm::delete_env(&name.get()))

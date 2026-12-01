@@ -191,6 +191,7 @@ pub fn App() -> impl IntoElement {
     let rule_editor = signal(None::<model::catalog::RuleEditor>);
     let proxies = signal(model::catalog::ProxiesState::Idle);
     let proxy_editor = signal(None::<model::catalog::ProxyEditor>);
+    let env_editor = signal(None::<model::form::EnvEditor>);
     // 主题的初值：`NG_DARK` 优先（golden 的深色用例），否则读用户偏好，
     // 都没有就跟随系统 —— 与桌面形态同一份 `ui.json`、同一套回退。
     let theme = signal(initial_theme(synthetic));
@@ -221,6 +222,7 @@ pub fn App() -> impl IntoElement {
         rule_editor,
         proxies,
         proxy_editor,
+        env_editor,
     };
 
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。
@@ -327,6 +329,10 @@ pub fn App() -> impl IntoElement {
         .child(when(
             move || cx.confirm.get().is_some(),
             move || pages::confirm_dialog(cx),
+        ))
+        .child(when(
+            move || cx.env_editor.get().is_some(),
+            move || pages::env_editor(cx),
         ))
 }
 

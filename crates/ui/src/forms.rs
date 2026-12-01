@@ -4,8 +4,9 @@
 //! 按钮与选择控件的禁用态、键盘焦点和读屏语义都由基座负责；这里只定义
 //! envboard 的尺寸、颜色与状态样式。所有颜色都经 [`crate::tokens`] 取用。
 
+pub use nsh_base::SelectItem;
 use nsh_base::{
-    ButtonElement, CheckboxElement, SelectElement, SelectItem, SelectValue, SwitchElement,
+    ButtonElement, CheckboxElement, SelectElement, SelectValue, SwitchElement,
     button as base_button, checkbox as base_checkbox, select as base_select, switch as base_switch,
 };
 use nsh_core::{
