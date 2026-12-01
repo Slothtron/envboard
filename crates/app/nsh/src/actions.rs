@@ -20,7 +20,7 @@ use nsh_core::prelude::*;
 use crate::feedback::{Channel, Feedback, Notice};
 use crate::model::{
     self, Env, Health,
-    catalog::{RuleDraft, RuleEditor, RulesState},
+    catalog::{ProxiesState, ProxyDraft, ProxyEditor, RuleDraft, RuleEditor, RulesState},
 };
 use crate::prefs::{self, ThemeChoice};
 use crate::service;
@@ -53,6 +53,10 @@ pub struct Ctx {
     pub rules: Signal<RulesState>,
     /// 导入 / 编辑 / 查看规则模态；`None` 表示未打开。
     pub rule_editor: Signal<Option<RuleEditor>>,
+    /// 上游代理目录读取态；引用随视图一起从门面读回。
+    pub proxies: Signal<ProxiesState>,
+    /// 新建 / 编辑代理模态；`None` 表示未打开。
+    pub proxy_editor: Signal<Option<ProxyEditor>>,
 }
 
 impl Ctx {
@@ -598,6 +602,157 @@ fn delete_rule(cx: Ctx, name: String) {
     });
 }
 
+// ---- 上游代理目录 ----------------------------------------------------------
+//
+// 与规则目录同一套节奏：读目录 → 按名读视图 → 走 typed PUT 保存 → 删除由服务端
+// 裁决引用保护。凭据只进不出：`ProxyDraft::from_view` 不回填用户名与密码，
+// 成功提示只写名字，错误文本只带 `code · message`，草稿在保存成功后丢掉。
+
+/// 进入代理子页与刷新共用。读失败保留旧目录，但在错误态明确拒绝把它当新数据展示。
+pub fn refresh_proxies(cx: Ctx) {
+    cx.proxies.set(ProxiesState::Loading);
+    detached(async move {
+        match service::proxy_list().await {
+            Ok(Ok(views)) => {
+                cx.proxies.set(ProxiesState::Ready(
+                    views.iter().map(model::catalog::ProxyItem::from).collect(),
+                ));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+            }
+            Ok(Err(error)) => {
+                cx.proxies.set(ProxiesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                let error = Error::internal_error("代理目录读取失败：回传通道已断开");
+                cx.proxies.set(ProxiesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+        }
+    });
+}
+
+pub fn new_proxy(cx: Ctx) {
+    if cx.proxy_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.proxy_editor
+        .set(Some(ProxyEditor::new(ProxyDraft::new(), false, false)));
+}
+
+/// 编辑态先摆一个有名字的空草稿，再异步读视图：避免把「名称有了」误当成
+/// 「详情读到了」。读回来的是 `ProxyView`——只有 `has_auth`，没有凭据本体。
+pub fn open_proxy(cx: Ctx, name: String) {
+    if cx.proxy_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    let mut draft = ProxyDraft::new();
+    draft.name = name.clone();
+    let mut editor = ProxyEditor::new(draft, true, false);
+    editor.busy = true;
+    cx.proxy_editor.set(Some(editor));
+    detached(async move {
+        let result = match service::proxy_get(name.clone()).await {
+            Ok(Ok(view)) => {
+                let has_auth = view.has_auth;
+                cx.proxy_editor.set(Some(ProxyEditor::new(
+                    ProxyDraft::from_view(&view),
+                    true,
+                    has_auth,
+                )));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+                return;
+            }
+            Ok(Err(error)) => error,
+            Err(_) => Error::internal_error("代理详情读取失败：回传通道已断开"),
+        };
+        cx.proxy_editor.set(None);
+        fail_page(cx, result);
+    });
+}
+
+/// 保存：先用草稿算出 typed PUT（校验失败只落页面通道），提交期间按钮与关闭入口
+/// 都禁用；成功后**丢弃草稿**，凭据不留在这个进程的内存里。
+pub fn save_proxy(cx: Ctx) {
+    let Some(mut editor) = cx.proxy_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    let request = match editor.draft.to_put() {
+        Ok(request) => request,
+        Err(message) => {
+            fail_page(cx, Error::invalid_config("proxy", message));
+            return;
+        }
+    };
+    let name = request.name.clone();
+    editor.busy = true;
+    cx.proxy_editor.set(Some(editor));
+    detached(async move {
+        let result = match service::proxy_put(request).await {
+            Ok(Ok(_)) => Ok(name),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(Error::internal_error("代理保存失败：回传通道已断开")),
+        };
+        match result {
+            Ok(name) => {
+                cx.proxy_editor.set(None);
+                refresh_proxies(cx);
+                succeed(cx, format!("代理 {name} 已保存"));
+            }
+            Err(error) => {
+                cx.proxy_editor.update(|editor| {
+                    if let Some(editor) = editor {
+                        editor.busy = false;
+                    }
+                });
+                fail_page(cx, error);
+            }
+        }
+    });
+}
+
+/// 脏关闭先确认；提交中不允许关闭，避免结果回来时模态已不存在。
+pub fn close_proxy(cx: Ctx) {
+    let Some(editor) = cx.proxy_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    if editor.draft.is_dirty() {
+        cx.confirm.set(Some(Confirm::discard_proxy()));
+    } else {
+        cx.proxy_editor.set(None);
+    }
+}
+
+pub fn ask_delete_proxy(cx: Ctx, item: &model::catalog::ProxyItem) {
+    cx.confirm
+        .set(Some(Confirm::delete_proxy(&item.name, &item.references)));
+}
+
+fn delete_proxy(cx: Ctx, name: String) {
+    detached(async move {
+        match service::proxy_delete(name.clone()).await {
+            Ok(Ok(())) => {
+                refresh_proxies(cx);
+                succeed(cx, format!("代理 {name} 已删除"));
+            }
+            Ok(Err(error)) => {
+                // 真契约是 conflict 且消息点名引用环境；不自动解绑、不伪造 proxy_missing。
+                refresh_proxies(cx);
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                fail_page(cx, Error::internal_error("代理删除失败：回传通道已断开"));
+            }
+        }
+    });
+}
+
 // ---- 确认框 ----------------------------------------------------------------
 //
 // 破坏性动作**只有一处需要确认**：删除环境（不可逆）。其余“看着危险”的动作
@@ -610,6 +765,8 @@ pub enum Ask {
     DeleteEnv(String),
     DeleteRule(String),
     DiscardRule,
+    DeleteProxy(String),
+    DiscardProxy,
     UninstallCa,
     ClearCapture(String),
 }
@@ -673,6 +830,36 @@ impl Confirm {
         }
     }
 
+    pub fn delete_proxy(name: &str, references: &[String]) -> Self {
+        let impact = if references.is_empty() {
+            "当前没有环境引用它。".to_owned()
+        } else {
+            format!(
+                "仍有环境引用它：{}。请先解绑后再删除，否则删除会被账本拒绝。",
+                references.join("、")
+            )
+        };
+        Self {
+            ask: Ask::DeleteProxy(name.to_owned()),
+            title: format!("删除上游代理 {name}？"),
+            note: "不可撤销".to_owned(),
+            body: format!("代理定义会从账本移除；{impact}"),
+            irreversible: true,
+            confirm_label: "删除".to_owned(),
+        }
+    }
+
+    pub fn discard_proxy() -> Self {
+        Self {
+            ask: Ask::DiscardProxy,
+            title: "放弃未保存的修改？".to_owned(),
+            note: "不可撤销".to_owned(),
+            body: "当前代理编辑器里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            irreversible: true,
+            confirm_label: "放弃修改".to_owned(),
+        }
+    }
+
     pub fn uninstall_ca() -> Self {
         Self {
             ask: Ask::UninstallCa,
@@ -721,6 +908,8 @@ pub fn run_confirm(cx: Ctx) {
         Ask::DeleteEnv(name) => remove(cx, name),
         Ask::DeleteRule(name) => delete_rule(cx, name),
         Ask::DiscardRule => cx.rule_editor.set(None),
+        Ask::DeleteProxy(name) => delete_proxy(cx, name),
+        Ask::DiscardProxy => cx.proxy_editor.set(None),
         Ask::UninstallCa => uninstall_ca(cx),
         // 清空之后本地的行由抓包页在下一拍发现代次变化时自己清掉：
         // 页面手里的行是页面自己的状态，`actions` 不越界去改它。

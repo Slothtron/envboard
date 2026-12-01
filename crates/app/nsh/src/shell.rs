@@ -65,6 +65,7 @@ fn capture_from_env() -> bool {
 fn section_from_env() -> usize {
     match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
         "rules" => 1,
+        "proxies" | "upstream" => 2,
         _ => 0,
     }
 }
@@ -188,6 +189,8 @@ pub fn App() -> impl IntoElement {
     let confirm = signal(None::<actions::Confirm>);
     let rules = signal(model::catalog::RulesState::Idle);
     let rule_editor = signal(None::<model::catalog::RuleEditor>);
+    let proxies = signal(model::catalog::ProxiesState::Idle);
+    let proxy_editor = signal(None::<model::catalog::ProxyEditor>);
     // 主题的初值：`NG_DARK` 优先（golden 的深色用例），否则读用户偏好，
     // 都没有就跟随系统 —— 与桌面形态同一份 `ui.json`、同一套回退。
     let theme = signal(initial_theme(synthetic));
@@ -216,6 +219,8 @@ pub fn App() -> impl IntoElement {
         close_to_tray,
         rules,
         rule_editor,
+        proxies,
+        proxy_editor,
     };
 
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。

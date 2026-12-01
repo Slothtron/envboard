@@ -6,6 +6,7 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 use crate::actions::{self, Ctx};
 use crate::model::{self, Env, Health};
 
+use super::proxies::proxies_page;
 use super::rules::rules_page;
 
 // ---- 列宽 ----------------------------------------------------------------
@@ -58,7 +59,8 @@ pub fn env_page(
                     move || section.get() == 0,
                     move || instance_table(ctx, filter, search),
                 ))
-                .child(when(move || section.get() == 1, move || rules_page(ctx))),
+                .child(when(move || section.get() == 1, move || rules_page(ctx)))
+                .child(when(move || section.get() == 2, move || proxies_page(ctx))),
         )
 }
 
@@ -145,6 +147,11 @@ fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
             "规则",
             move || section.get() == 1,
             move || section.set(1),
+        ))
+        .child(ui::nav_tab(
+            "上游代理",
+            move || section.get() == 2,
+            move || section.set(2),
         ))
         .child(view().flex_1())
         .child(

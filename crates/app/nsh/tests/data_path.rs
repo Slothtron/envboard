@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use envboard_host::HostOptions;
-use envboard_protocol::{EnvCreateReq, EnvPatchReq, RulesImportReq};
+use envboard_protocol::{EnvCreateReq, EnvPatchReq, ProxyPutReq, RulesImportReq};
 
 /// 只给名字的建请求（端口交给管理器随机分）。
 fn named(name: &str) -> EnvCreateReq {
@@ -162,5 +162,108 @@ fn list_read_write_round_trip() {
         let rows = admin.list().expect("list");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].name, "alpha");
+    });
+}
+
+/// M2 的上游代理闭环：typed PUT → 引用可见 → 引用删除保护 → 解绑后删除。
+/// 凭据只进不出：所有 view（单个 / 列表 / 覆盖后的结果）序列化后都不含用户名或密码。
+#[test]
+fn proxy_round_trip_reference_guard_and_no_credential_echo() {
+    let dir = std::env::temp_dir().join("eb-m2-proxies");
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime");
+    let prepared = envboard_host::prepare(HostOptions {
+        state_dir: Some(dir),
+        app_dir_name: Some("envboard".to_owned()),
+        ..HostOptions::default()
+    })
+    .expect("prepare");
+
+    runtime.block_on(async {
+        let _ = prepared.startup().await.expect("startup");
+        let admin = &prepared.admin;
+        assert!(admin.proxy_list().expect("proxy list").is_empty());
+
+        let saved = admin
+            .proxy_put(&ProxyPutReq {
+                name: "corp".to_owned(),
+                host: "proxy.example.com".to_owned(),
+                port: Some(8080),
+                user: Some("alice".to_owned()),
+                password: Some("s3cret".to_owned()),
+            })
+            .expect("put proxy");
+        assert_eq!(saved.name, "corp");
+        assert_eq!(saved.host, "proxy.example.com");
+        assert_eq!(saved.port, 8080);
+        assert!(saved.has_auth);
+        assert!(saved.references.is_empty());
+        assert!(!serde_json::to_string(&saved).unwrap().contains("alice"));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("s3cret"));
+
+        // 单读与列表一致，且都没有凭据回显。
+        let got = admin.proxy_get("corp").expect("get proxy");
+        assert_eq!(got, saved);
+        assert_eq!(admin.proxy_list().expect("proxy list").len(), 1);
+        assert!(
+            !serde_json::to_string(&admin.proxy_list().expect("proxy list"))
+                .unwrap()
+                .contains("s3cret")
+        );
+
+        // 被环境引用后，视图点名引用方；删除必须被账本拒绝。
+        let env = admin
+            .create(&EnvCreateReq {
+                name: "alpha".to_owned(),
+                upstream: Some("corp".to_owned()),
+                ..Default::default()
+            })
+            .expect("create alpha");
+        assert_eq!(env.upstream.as_deref(), Some("corp"));
+        assert_eq!(
+            admin.proxy_get("corp").expect("get bound proxy").references,
+            vec!["alpha".to_owned()]
+        );
+        let refused = admin.proxy_delete("corp").unwrap_err();
+        assert_eq!(refused.code.as_str(), "conflict");
+        assert!(refused.message.contains("alpha"), "conflict 必须点名引用方");
+
+        // 同名覆盖：typed PUT 不带凭据即明确关闭鉴权；旧凭据不出现在任何视图里。
+        let replaced = admin
+            .proxy_put(&ProxyPutReq {
+                name: "corp".to_owned(),
+                host: "10.0.0.9".to_owned(),
+                port: Some(3128),
+                user: None,
+                password: None,
+            })
+            .expect("replace proxy");
+        assert_eq!(replaced.host, "10.0.0.9");
+        assert_eq!(replaced.port, 3128);
+        assert!(!replaced.has_auth);
+        assert_eq!(
+            replaced.references,
+            vec!["alpha".to_owned()],
+            "覆盖不应丢掉引用关系"
+        );
+        assert!(!serde_json::to_string(&replaced).unwrap().contains("s3cret"));
+
+        // 解绑后删除成功，清单回到空。
+        admin
+            .update(
+                "alpha",
+                &EnvPatchReq {
+                    upstream: Some(None),
+                    ..Default::default()
+                },
+            )
+            .expect("unbind proxy");
+        admin.proxy_delete("corp").expect("delete unbound proxy");
+        assert!(admin.proxy_list().expect("proxy list").is_empty());
     });
 }
