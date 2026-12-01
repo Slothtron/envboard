@@ -64,7 +64,7 @@ pub fn env_page(
                     move || section.get() == 0,
                     move || instance_table(ctx, filter, search),
                 ))
-                .child(when(move || section.get() == 1, rules_table)),
+                .child(when(move || section.get() == 1, rules_empty_state)),
         )
 }
 
@@ -383,57 +383,15 @@ fn action_cell(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement
 
 // ---- 规则子页 ------------------------------------------------------------
 //
-// M3 不动规则子页：规则集读写属于 M4，这里仍是静态样张（6 条，覆盖生效/未生效）。
+// NSH 壳尚未接规则管理入口。这里不摆样例行，也不推断生效状态：
+// 规则明细与生效判定都以账本为准，当前页面只把能力边界说清楚。
 
-struct Rule {
-    name: &'static str,
-    matcher: &'static str,
-    action: &'static str,
-    live: bool,
-}
-
-static RULES: [Rule; 6] = [
-    Rule {
-        name: "api-rewrite",
-        matcher: "host api.local",
-        action: "rewrite → 127.0.0.1:8080",
-        live: true,
-    },
-    Rule {
-        name: "mock-json",
-        matcher: "path /v1/user",
-        action: "respond 200 · fixture",
-        live: true,
-    },
-    Rule {
-        name: "slow-3g",
-        matcher: "all",
-        action: "delay 300ms",
-        live: true,
-    },
-    Rule {
-        name: "block-tracker",
-        matcher: "host *.tracker",
-        action: "abort",
-        live: true,
-    },
-    Rule {
-        name: "staging-cors",
-        matcher: "host staging.local",
-        action: "header + allow-origin",
-        live: false,
-    },
-    Rule {
-        name: "legacy-tls",
-        matcher: "port 8443",
-        action: "rewrite → http",
-        live: false,
-    },
-];
-
-fn rules_table() -> impl IntoElement {
+fn rules_empty_state() -> impl IntoElement {
     view()
         .flex_col()
+        .flex_1()
+        .w_full()
+        .h_full()
         .child(
             view()
                 .h(px(m::HEAD_H))
@@ -444,50 +402,29 @@ fn rules_table() -> impl IntoElement {
                 .border_b_1()
                 .border_color(t::divider)
                 .child(view().w(px(m::BAR_W)))
-                .child(ui::head_cell_grow("规则"))
-                .child(ui::head_cell("匹配", 300.0))
-                .child(ui::head_cell("动作", 300.0))
-                .child(ui::head_cell("状态", 120.0)),
+                .child(ui::head_cell_grow("规则管理")),
         )
-        .child(view().flex_col().children(RULES.iter().map(|r| {
+        .child(
             view()
-                .h(px(m::ROW_H))
+                .flex_1()
                 .w_full()
-                .flex_row()
+                .flex_col()
                 .items_center()
-                .border_b_1()
-                .border_color(t::divider)
-                .bg(t::layer)
-                .hover(|s| s.bg(t::hover_fill))
+                .justify_center()
                 .child(
-                    view()
-                        .w(px(m::BAR_W))
-                        .h(px(m::ROW_H))
-                        .bg(move || if r.live { t::layer() } else { t::caution() }),
+                    text("规则管理尚未提供")
+                        .text_size(px(f::BODY))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(t::ink_secondary),
                 )
-                .child(ui::cell_grow(r.name))
-                .child(ui::mono_cell(r.matcher, 300.0))
-                .child(ui::mono_cell(r.action, 300.0))
+                .child(ui::vspacer(6.0))
                 .child(
-                    view()
-                        .w(px(120.0))
-                        .flex_row()
-                        .items_center()
-                        .pl(px(12.0))
-                        .child(
-                            text(if r.live { "已生效" } else { "未生效" })
-                                .text_size(px(f::CAPTION))
-                                .font_family(f::FONT_TEXT)
-                                .text_color(move || {
-                                    if r.live {
-                                        t::ink_secondary()
-                                    } else {
-                                        t::caution_ink()
-                                    }
-                                }),
-                        ),
-                )
-        })))
+                    text("已有规则仍按账本生效；本页暂不展示规则明细或生效状态。")
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(t::ink_tertiary),
+                ),
+        )
 }
 
 // ---- 详情抽屉 ------------------------------------------------------------
