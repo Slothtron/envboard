@@ -32,11 +32,11 @@ pub fn env_page(
         .w_full()
         .h_full()
         .flex_col()
+        .child(sub_tabs(section))
         .child(when(
             move || section.get() == 0,
             move || toolbar(ctx, filter, search),
         ))
-        .child(sub_tabs(section))
         // 行内错误条：写操作失败后停在这里，位置在内容流里，不是浮层。
         .child(when(
             move || ctx.inline_notice(false).is_some(),
@@ -76,22 +76,7 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
         .border_b_1()
         .border_color(t::divider)
         .bg(t::page)
-        .child(
-            nsh_base::input()
-                .placeholder("搜索环境、端口或规则")
-                .value(search)
-                .on_change(move |text: &str| search.set(text.to_owned()))
-                .w(px(300.0))
-                .h(px(m::CONTROL_H))
-                .px(px(10.0))
-                .border_1()
-                .border_color(t::control_stroke)
-                .rounded(px(m::RADIUS))
-                .bg(t::control_fill)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink),
-        )
+        .child(super::search_input("搜索环境、端口或规则", search))
         .child(ui::spacer(12.0))
         .child(ui::pill_live(
             "全部",

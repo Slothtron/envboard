@@ -48,23 +48,9 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .border_b_1()
         .border_color(t::divider)
         .bg(t::page)
-        .child(
-            nsh_base::input()
-                .placeholder("搜索规则集或引用环境")
-                .value(search)
-                .on_change(move |text: &str| search.set(text.to_owned()))
-                .w(px(300.0))
-                .h(px(m::CONTROL_H))
-                .px(px(10.0))
-                .border_1()
-                .border_color(t::control_stroke)
-                .rounded(px(m::RADIUS))
-                .bg(t::control_fill)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink),
-        )
+        .child(super::search_input("搜索规则集或引用环境", search))
         .child(ui::spacer(12.0))
+        .child(view().flex_1())
         .child(forms::button(
             "导入规则集",
             ButtonVariant::Primary,

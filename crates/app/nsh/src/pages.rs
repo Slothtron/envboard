@@ -12,6 +12,27 @@ mod environment_editor;
 mod proxies;
 mod rules;
 
+use envboard_ui::{font as f, metrics as m, tokens as t};
+use nsh_core::prelude::*;
+
+/// 三个子页签共用的搜索框：样式只在此处定义，避免逐页漂移。
+pub(crate) fn search_input(placeholder: &'static str, search: Signal<String>) -> impl IntoElement {
+    nsh_base::input()
+        .placeholder(placeholder)
+        .value(search)
+        .on_change(move |text: &str| search.set(text.to_owned()))
+        .w(px(300.0))
+        .h(px(m::CONTROL_H))
+        .px(px(10.0))
+        .border_1()
+        .border_color(t::control_stroke)
+        .rounded(px(m::RADIUS))
+        .bg(t::control_fill)
+        .text_size(px(f::CAPTION))
+        .font_family(f::FONT_TEXT)
+        .text_color(t::ink)
+}
+
 /// 抓包子页（M5，EB-DESIGN-004 方案 C）。
 pub mod capture;
 
