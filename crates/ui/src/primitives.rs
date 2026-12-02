@@ -706,10 +706,11 @@ where
                             ),
                     )
                     .child(
+                        // 正文按内容高度撑开，只在超过上限时滚动。
+                        // 不能用 flex_1 + min_h(0)：卡片没有确定高度，flex_1 会分到 0，
+                        // 正文整块塌掉（设置框 / 编辑器只剩标题栏和按钮行）。
                         scroll()
                             .w_full()
-                            .flex_1()
-                            .min_h(px(0.0))
                             .max_h(px(m::DIALOG_BODY_MAX_H))
                             .child(view().w_full().p(px(16.0)).flex_col().children(body)),
                     )

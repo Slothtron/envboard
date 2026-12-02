@@ -54,8 +54,19 @@ fn dialog_body_is_the_only_scroll_owner_and_is_height_limited() {
         2,
         "对话框头部与脚部必须固定，只有正文让出高度"
     );
+    // 正文按内容高度撑开，不能用 flex_1 + min_h(0)：卡片没有确定高度，
+    // flex_1 会分到 0，正文整块塌掉（设置框/编辑器只剩标题栏和按钮行）。
+    let scroll_body = body
+        .split("scroll()")
+        .nth(1)
+        .unwrap_or_else(|| panic!("找不到 dialog_shell 的 scroll 正文"));
+    let scroll_body = scroll_body.split(".child(").next().unwrap_or(scroll_body);
     assert!(
-        body.contains(".min_h(px(0.0))"),
-        "滚动正文必须允许收缩到零，否则小窗口会溢出"
+        !scroll_body.contains(".flex_1()"),
+        "对话框正文不能 flex_1，否则在无确定高度的卡片里塌成零高"
+    );
+    assert!(
+        !scroll_body.contains(".min_h(px(0.0))"),
+        "对话框正文不能 min_h(0)，否则允许自己塌成零高"
     );
 }
