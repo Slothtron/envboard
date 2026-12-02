@@ -26,6 +26,9 @@ mod live;
 mod shutdown;
 // S4（方案 §4.1 F）：写 / 读两条常驻 worker，取代「一个动作一条临时线程」。
 mod worker;
+// NSH 0.7+ 窗口模型 v2：可见窗口由 `desktop::window()` 声明，handle 存这里给
+// 托盘 / 单实例 / 退出路径用（`main_window()` 在 0.7 起是不可见 host，请求全空操作）。
+mod winref;
 // T1（P6）托盘探针：只在 harness 构建里存在，产品构建不编这段代码。
 #[cfg(feature = "harness")]
 pub mod tray_probe;

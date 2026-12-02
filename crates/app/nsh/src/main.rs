@@ -15,13 +15,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 #[cfg(target_os = "windows")]
-use nsh_core::desktop::{
-    Backdrop, MainWindowOptions, TitleBarOptions, TitleBarStyle, WindowAttributes,
-};
-#[cfg(target_os = "windows")]
 use nsh_core::platform::Appearance;
-#[cfg(target_os = "windows")]
-use nsh_core::prelude::{Points, Size, px};
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 
@@ -95,46 +89,11 @@ fn main() -> impl std::process::Termination {
         }
     }
 
-    let mut title_bar = TitleBarOptions::default();
-    title_bar.style = TitleBarStyle::Hidden;
-    title_bar.height = Some(px(40.0));
-
-    let mut attributes = WindowAttributes::default();
-    attributes.title_bar = Some(title_bar);
-    attributes.backdrop = Some(Backdrop::Window);
-    attributes.shadow = Some(true);
-    // `attributes!` 的字段是「有没有提供」再套一层 Option，所以是双 Some。
-    attributes.min_size = Some(Some(Size {
-        width: Points(1120.0),
-        height: Points(720.0),
-    }));
-
-    // golden 模式（`NG_GOLDEN=1`，只由 `tests/golden.rs` 拉起）：不启用 Mica、
-    // 不带系统投影 —— 抓图要逐像素稳定，而 Mica 会把桌面壁纸混进来。
-    // 这条只改「合成」，不改布局与令牌，所以 golden 仍然守得住版式回归。
-    // 合成关掉（不吃壁纸、不带投影）：`NG_GOLDEN` 给 golden 用，`NG_PLAIN` 给
-    // 人工抓真数据帧用 —— 两者都不改布局与令牌，差别只在宿主启不启。
-    if flag("NG_GOLDEN") || flag("NG_PLAIN") {
-        attributes.backdrop = Some(Backdrop::None);
-        attributes.shadow = Some(false);
-    }
-
-    // T2（方案 §6.1）：关窗由应用接管 —— 默认「藏进托盘」，用户在设置里关掉
-    // 「常驻」时由 `crate::tray` 的关窗处理改成真关。这条对发布物同样成立，
-    // 所以不在 `harness` 后面（T1 探针只是共用同一条属性）。
-    attributes.close_on_press = Some(false);
-
-    let mut window = MainWindowOptions::default();
-    window.default_size = Some(Size {
-        width: Points(1280.0),
-        height: Points(840.0),
-    });
-    window.attributes = attributes;
-
+    // NSH 0.7+ 窗口模型 v2：app host 不可见，可见窗口与全部属性（隐藏标题栏 /
+    // Mica / 阴影 / 关窗接管 / 默认尺寸）由 `shell.rs::App` 的 `desktop::window()` 声明。
     let mut root = platform::Root::of::<envboard_nsh::App>()
         .tokens(theme.into_tokens())
-        .app_id(app_id)
-        .main_window(window);
+        .app_id(app_id);
     if flag("NG_DARK") {
         root = root.appearance(Appearance::Dark);
     }

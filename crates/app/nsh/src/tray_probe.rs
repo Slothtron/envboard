@@ -21,9 +21,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nsh_core::element::desktop::{
-    MenuItem, TrayClickEvent, current_window, main_window, set_tray, tray,
-};
+use nsh_core::element::desktop::{MenuItem, TrayClickEvent, current_window, set_tray, tray};
 use nsh_core::element::perf_stats;
 use nsh_core::prelude::{spawn, timer};
 
@@ -147,10 +145,12 @@ pub fn install() {
     log("install:begin");
 
     // 关窗 = 隐藏：真机验收第 1 条（进程在、监听在）靠它成立。
-    main_window().on_close_press(|reason| {
-        log(&format!("close_press reason={reason:?}"));
-        hide_window();
-    });
+    if let Some(window) = crate::winref::get() {
+        window.on_close_press(|reason| {
+            log(&format!("close_press reason={reason:?}"));
+            hide_window();
+        });
+    }
 
     // 连设两次：Tray 文档说「last set wins」且会重建，会不会闪由这里暴露。
     build_tray(0);

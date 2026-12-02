@@ -10,7 +10,9 @@
 //! 隐藏时整个卸载。写操作自己刷一次（`actions`），所以点完立刻变，不靠下一拍。
 //! `NG_GOLDEN=1` 时不启宿主、用 `model::fixture()`——golden 要的是**像素**，不是账本内容。
 
+use nsh_core::desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::ImageSrc;
+use nsh_core::element::desktop;
 use nsh_core::prelude::*;
 
 use envboard_ui::primitives as ui;
@@ -268,7 +270,7 @@ pub fn App() -> impl IntoElement {
         crate::tray_probe::install();
     } else {
         // T2：产品托盘（关窗即隐藏、单击唤出、菜单计数、tooltip）。
-        crate::tray::install(cx);
+        crate::tray::install();
     }
 
     // N2（方案 §5.2）：二次启动的激活请求由等待线程**推**给界面（B3 起不再轮询），
@@ -276,64 +278,100 @@ pub fn App() -> impl IntoElement {
     // 就只剩 N1 的「请自己找窗口」。
     crate::single_instance::install();
 
-    view()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .flex_col()
-        // The window declares Mica (`backdrop: Window`), so the page fill is
-        // translucent: 缟 at 0.80, 乌黑 at 0.80.
-        .bg(t::page)
-        .overflow_hidden()
-        // B1：只在窗口真的可见时挂载的「活体」子树。它不画任何东西（0×0、脱离
-        // 流），只承载环境快照循环；隐藏即卸载，循环与定时器一起消失。
-        .child(when(
-            move || live_data && live::visible(),
-            move || env_sync(cx),
-        ))
-        .child(title_bar(cx))
-        .child(app_header(page, cx))
-        .child(
+    // NSH 0.7+ 窗口模型 v2：app host 不可见，可见窗口由这里声明。
+    // 标题栏 / Mica / 阴影 / 关窗接管 / 尺寸全随窗口声明（main.rs 不再传 main_window）。
+    let mut title_bar_opts = TitleBarOptions::default();
+    title_bar_opts.style = TitleBarStyle::Hidden;
+    title_bar_opts.height = Some(px(40.0));
+    let mut attributes = WindowAttributes::default();
+    attributes.title_bar = Some(title_bar_opts);
+    // golden / 抓真数据帧时不启用 Mica、不带投影 —— 抓图逐像素稳定。
+    let plain = flag("NG_GOLDEN") || flag("NG_PLAIN");
+    attributes.backdrop = Some(if plain {
+        Backdrop::None
+    } else {
+        Backdrop::Window
+    });
+    attributes.shadow = Some(!plain);
+    // `attributes!` 的字段是「有没有提供」再套一层 Option，双 Some。
+    attributes.min_size = Some(Some(Size {
+        width: Points(1120.0),
+        height: Points(720.0),
+    }));
+    // 关窗由应用接管：默认藏进托盘，设置里关常驻时由 tray 走正常退出。
+    attributes.close_on_press = Some(false);
+
+    desktop::window()
+        .id("main")
+        .title(brand::WINDOW_TITLE.to_owned())
+        .default_size(Size {
+            width: Points(1280.0),
+            height: Points(840.0),
+        })
+        .attributes(attributes)
+        .on_close_press(move |reason| crate::tray::handle_close_press(cx, reason))
+        .content(move || {
+            // 渲染时拿到可见窗口 handle，供托盘 / 单实例 / 退出路径使用。
+            crate::winref::set(desktop::current_window());
             view()
                 .flex_1()
                 .w_full()
-                .relative()
+                .h_full()
+                .flex_col()
+                // The window declares Mica (`backdrop: Window`), so the page fill is
+                // translucent: 缟 at 0.80, 乌黑 at 0.80.
+                .bg(t::page)
                 .overflow_hidden()
+                // B1：只在窗口真的可见时挂载的「活体」子树。它不画任何东西（0×0、脱离
+                // 流），只承载环境快照循环；隐藏即卸载，循环与定时器一起消失。
                 .child(when(
-                    move || page.get() == 0 && capture_env.get().is_none(),
-                    move || pages::env_page(cx, filter, section, search),
+                    move || live_data && live::visible(),
+                    move || env_sync(cx),
                 ))
-                // 抓包子页占的是环境页的位置（它是环境的下钻，不是第四个顶层页）。
+                .child(title_bar(cx))
+                .child(app_header(page, cx))
+                .child(
+                    view()
+                        .flex_1()
+                        .w_full()
+                        .relative()
+                        .overflow_hidden()
+                        .child(when(
+                            move || page.get() == 0 && capture_env.get().is_none(),
+                            move || pages::env_page(cx, filter, section, search),
+                        ))
+                        // 抓包子页占的是环境页的位置（它是环境的下钻，不是第四个顶层页）。
+                        .child(when(
+                            move || page.get() == 0 && capture_env.get().is_some(),
+                            move || pages::capture::page(cx),
+                        ))
+                        .child(when(move || page.get() == 1, move || pages::cert_page(cx)))
+                        .child(when(
+                            move || page.get() == 0 && cx.drawer.get(),
+                            move || pages::drawer(cx),
+                        ))
+                        // 轻提示：成功路径的一句话，浮在内容之上、状态条之上，3.2 秒自己走。
+                        .child(when(
+                            move || cx.toast.get().is_some(),
+                            move || toast_pill(cx.toast.get().unwrap_or_default()),
+                        )),
+                )
+                .child(status_bar(cx, page))
+                // 两个模态：平台原生的模态层（焦点隔离、Esc 走 `on_cancel`），
+                // 遮罩与卡片由 `ui::dialog_shell` 画。挂在最外层，遮罩才盖得住状态条。
                 .child(when(
-                    move || page.get() == 0 && capture_env.get().is_some(),
-                    move || pages::capture::page(cx),
+                    move || cx.settings.get(),
+                    move || pages::settings_dialog(cx),
                 ))
-                .child(when(move || page.get() == 1, move || pages::cert_page(cx)))
                 .child(when(
-                    move || page.get() == 0 && cx.drawer.get(),
-                    move || pages::drawer(cx),
+                    move || cx.confirm.get().is_some(),
+                    move || pages::confirm_dialog(cx),
                 ))
-                // 轻提示：成功路径的一句话，浮在内容之上、状态条之上，3.2 秒自己走。
                 .child(when(
-                    move || cx.toast.get().is_some(),
-                    move || toast_pill(cx.toast.get().unwrap_or_default()),
-                )),
-        )
-        .child(status_bar(cx, page))
-        // 两个模态：平台原生的模态层（焦点隔离、Esc 走 `on_cancel`），
-        // 遮罩与卡片由 `ui::dialog_shell` 画。挂在最外层，遮罩才盖得住状态条。
-        .child(when(
-            move || cx.settings.get(),
-            move || pages::settings_dialog(cx),
-        ))
-        .child(when(
-            move || cx.confirm.get().is_some(),
-            move || pages::confirm_dialog(cx),
-        ))
-        .child(when(
-            move || cx.env_editor.get().is_some(),
-            move || pages::env_editor(cx),
-        ))
+                    move || cx.env_editor.get().is_some(),
+                    move || pages::env_editor(cx),
+                ))
+        })
 }
 
 /// 环境快照的「活体」循环（B1，EB-DESIGN-006 §6.1）。

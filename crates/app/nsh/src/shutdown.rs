@@ -26,7 +26,6 @@ static SHUTTING: AtomicBool = AtomicBool::new(false);
 mod imp {
     use super::{SHUTDOWN_BUDGET, SHUTTING};
     use crate::service::ShutdownReport;
-    use nsh_core::element::desktop::main_window;
     use nsh_core::prelude::spawn;
     use std::sync::atomic::Ordering;
 
@@ -36,7 +35,7 @@ mod imp {
             log::info!("退出：已在收摊，忽略这次请求");
             return;
         }
-        // 先把「放行关窗」拨上：等会儿 `main_window().close()` 进来时，
+        // 先把「放行关窗」拨上：等会儿 `desktop::quit()` 触发关闭时，
         // `on_close_press` 看到 `QUIT` 就真的关，不再拦成隐藏。
         crate::tray::allow_close();
         log::info!("退出：开始收摊（停环境 → WAL checkpoint → 关窗）");
@@ -67,10 +66,12 @@ mod imp {
                 None => log::info!("退出：没有宿主，无 WAL 需要合并"),
             }
             log::info!(
-                "退出：停掉 {} 个实例，关窗（`run_app` 正常返回）",
+                "退出：停掉 {} 个实例，结束应用（`run_app` 正常返回）",
                 report.stopped
             );
-            main_window().close();
+            // 0.7+ 里 `main_window()` 是不可见 host，close() 不会让 run_app 返回；
+            // 必须用 desktop::quit() 结束整个应用。
+            nsh_core::element::desktop::quit();
         });
     }
 }

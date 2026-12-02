@@ -26,7 +26,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(not(windows))]
 use crate::actions::Ctx;
 
 /// 用户点了菜单里的「退出」：关窗处理要看它，决定「藏」还是「真关」。
@@ -37,7 +36,7 @@ mod imp {
     use super::QUIT;
     use crate::actions::Ctx;
     use nsh_core::desktop::CloseReason;
-    use nsh_core::element::desktop::{MenuItem, TrayClickEvent, main_window, set_tray, tray};
+    use nsh_core::element::desktop::{MenuItem, TrayClickEvent, set_tray, tray};
     use std::sync::atomic::Ordering;
 
     /// 显示并聚焦主窗（单击托盘、菜单「显示窗口」都走它）。
@@ -45,17 +44,20 @@ mod imp {
     /// 不改页面、不动抽屉：从托盘回来时界面停在用户离开时的样子 ——
     /// 他可能正是从设置框或抓包页退出去的。
     pub(super) fn show_window() {
-        let window = main_window();
-        window.show();
-        window.focus();
-        log::info!("托盘：唤出主窗口");
+        if let Some(window) = crate::winref::get() {
+            window.show();
+            window.focus();
+            log::info!("托盘：唤出主窗口");
+        }
     }
 
     fn hide_window() {
         // 只隐藏，不记标志：可见性由 `lifecycle()` 从平台真值推，页面循环
         // 随门控子树一起卸载（B1）。
-        main_window().hide();
-        log::info!("托盘：主窗口已隐藏（页面循环随可见性门卸载）");
+        if let Some(window) = crate::winref::get() {
+            window.hide();
+            log::info!("托盘：主窗口已隐藏（页面循环随可见性门卸载）");
+        }
     }
 
     fn request_quit() {
@@ -86,28 +88,26 @@ mod imp {
         );
     }
 
-    /// 在组件作用域里装一次（`shell.rs` 的 `App()`）。
-    pub fn install(cx: Ctx) {
-        // 闭包里不捕获 `WindowRef`：`on_close_press` 借用着它，再往里搬就成自引用。
-        // 关窗发生时环境一定已经起来了，`main_window()` 现取即可。
-        main_window().on_close_press(move |reason: CloseReason| {
-            if QUIT.load(Ordering::Acquire) {
-                // 菜单「退出」：真的关。关掉之后 `run_app` 返回，进程正常退出。
-                main_window().close();
-                return;
-            }
-            if cx.close_to_tray.get() {
-                log::info!("托盘：关窗即隐藏（{reason:?}）");
-                hide_window();
-            } else {
-                // 用户在设置里关掉了「常驻」：行为回到没有托盘时 —— 关窗即退。
-                // T3：也是退出，所以和菜单「退出」共用同一条收摊路径（停环境、
-                // 合库，再关窗）；这里不能直接 close，否则进程在 WAL 还没合的时候就没。
-                log::info!("托盘：常驻已关闭，关窗即退（{reason:?}）");
-                crate::shutdown::quit();
-            }
-        });
+    /// 关窗处理：由 `shell.rs` 的 `desktop::window().on_close_press()` 注册
+    /// （0.7+ 里窗口到 content 渲染才存在，托盘 install 时 winref 还没就绪）。
+    pub(super) fn handle_close_press(cx: Ctx, reason: CloseReason) {
+        if QUIT.load(Ordering::Acquire) {
+            // 菜单「退出」：走 shutdown 正常收摊，由它结束应用。
+            crate::shutdown::quit();
+            return;
+        }
+        if cx.close_to_tray.get() {
+            log::info!("托盘：关窗即隐藏（{reason:?}）");
+            hide_window();
+        } else {
+            // 用户在设置里关掉了「常驻」：关窗即退，共用同一条收摊路径。
+            log::info!("托盘：常驻已关闭，关窗即退（{reason:?}）");
+            crate::shutdown::quit();
+        }
+    }
 
+    /// 在组件作用域里装一次（`shell.rs` 的 `App()`）。
+    pub fn install() {
         build();
         log::info!("托盘：已挂载（显示窗口 / 退出）");
     }
@@ -117,9 +117,17 @@ mod imp {
 pub use imp::install;
 
 #[cfg(not(windows))]
-pub fn install(_cx: Ctx) {}
+pub fn install() {}
 
-/// 把「放行关窗」拨上（T3）：收摊完成后 `close()` 进来时 `on_close_press` 直接放行。
+/// 关窗处理：window builder 注册的回调入口。
+#[cfg(windows)]
+pub(crate) fn handle_close_press(cx: Ctx, reason: nsh_core::desktop::CloseReason) {
+    imp::handle_close_press(cx, reason);
+}
+#[cfg(not(windows))]
+pub(crate) fn handle_close_press(_cx: Ctx, _reason: nsh_core::desktop::CloseReason) {}
+
+/// 把「放行关窗」拨上（T3）：收摊完成后应用结束时 `on_close_press` 直接放行。
 #[cfg(windows)]
 pub(crate) fn allow_close() {
     QUIT.store(true, Ordering::Release);

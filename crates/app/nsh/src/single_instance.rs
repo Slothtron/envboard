@@ -115,7 +115,6 @@ pub fn same_executable(a: &Path, b: &Path) -> bool {
 pub fn install() {
     use std::time::Duration;
 
-    use nsh_core::element::desktop::main_window;
     use nsh_core::prelude::{spawn, timer};
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
@@ -131,24 +130,21 @@ pub fn install() {
             while rx.try_recv().is_ok() {}
             let _ = pending_activations();
 
-            // focus() 的文档承诺「显示 + 到本层最前 + 聚焦」，最小化与隐藏
-            // 都由它一并处理（`show()` 也会 restore）。这里不自己拼
-            // ShowWindow/SetForegroundWindow：窗口归 NSH 管，绕过去会让它的
-            // 内部状态与平台真值分叉。
-            main_window().focus();
-            log::info!("单实例：已唤出主窗口");
-
-            // 焦点校验：`focus()` 之后隔一拍再读 `state()`——真机上
-            // `WindowRef::state()` 读的是上一拍（T1 实测），立刻读必然读到旧值。
-            // **这个 timer 只在真收到激活时存在**，空闲期没有它。
-            timer(Duration::from_millis(300)).await;
-            let focused = main_window().state().map(|s| s.focused).unwrap_or(false);
-            if !focused {
-                // SetForegroundWindow 在真机常被前台锁挡住（方案 §5.2 已写
-                // 明）。退一步用系统级的「要注意力」：任务栏按钮闪，用户一点
-                // 就上来，不抢焦点。
-                main_window().request_attention(true);
-                log::info!("单实例：聚焦未生效，改请任务栏闪烁");
+            // 0.7+ 可见窗口由 `desktop::window()` 声明，handle 在 UI 线程的
+            // winref 里；这个激活任务在后台线程，取不到就退回 app host 的
+            // request_attention（文档说它仍能到平台，让任务栏图标闪烁）。
+            if let Some(window) = crate::winref::get() {
+                window.focus();
+                log::info!("单实例：已唤出主窗口");
+                timer(Duration::from_millis(300)).await;
+                let focused = window.state().map(|s| s.focused).unwrap_or(false);
+                if !focused {
+                    window.request_attention(true);
+                    log::info!("单实例：聚焦未生效，改请任务栏闪烁");
+                }
+            } else {
+                nsh_core::element::desktop::main_window().request_attention(true);
+                log::info!("单实例：窗口 handle 不在本线程，请任务栏闪烁");
             }
             while rx.try_recv().is_ok() {}
         }
