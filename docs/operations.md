@@ -22,7 +22,33 @@ mise run verify-live       # 实机层：引擎直驱（只需 openssl 与 curl�
 | live | `live_manager` `--ignored` + 座席真机走查 | 引擎直驱（真端口 / 真 TLS）；NSH 全链路（托盘 / 单实例 / 隐藏态 / 退出，工作区 tools/envboard-p3-check/） |
 
 发布物按**默认特征**构建（`harness` 探针不进发布物）。界面侧的验收是
-**golden 八例 + 数据面测试 + 座席真机走查**。
+**golden 十例 + 数据面测试 + 座席真机走查**。
+
+### 任务清单（全部是 mise file tasks）
+
+所有任务都在 `mise-tasks/`：文件即任务，路径 `/` → `:`，`#MISE` 放配置、`#USAGE` 放参数，
+`mise run <task> --help` 看参数；没有 `#USAGE` 时参数原样透传
+（`mise run test -p envboard-ui` 只跑一个 crate）。`mise.toml` 只留 `[settings]` 与 `[env]`
+（工具链钉死），任务名与调用方式不变：
+
+| 任务 | 作用 |
+| --- | --- |
+| `mise run dev` | 开发运行（真宿主，`RUST_LOG=info` 看装配日志） |
+| `mise run test <args...>` | Rust 全量测试，参数透传给 cargo |
+| `mise run verify` / `verify-rust` / `verify-contract` | 全量 / Rust 层 / 契约层验证 |
+| `mise run verify-{fmt,clippy,check,build,test,doc}` | verify-rust 的六个分步骤 |
+| `mise run verify-live` / `live-manager` | 实机层：引擎直驱（需 openssl/curl 与真网络） |
+| `mise run build:harness` | 构建 `--features harness` 的 release exe（golden / IME / G3 用；发布物不读 `NG_*`） |
+| `mise run build:release` | 构建默认特征发布物 `target/release/envboard-nsh.exe` |
+| `mise run data-path` | 数据面真组合根：建→起→停→删 + 凭据三态 + 规则/代理闭环；自动备好 `target/tmp-test` |
+| `mise run golden [--update]` | 界面 golden 十张基线；`--update` 重拍（写 `UPDATE_GOLDEN=1`） |
+| `mise run launch [debug\|release\|harness] [--reset] [--page <page>]` | 以隔离状态目录 `target/accept-state` 拉起 exe，一条 `Start-Process` |
+| `mise run accept:ime [--exe ...] [--winspace]` | 中文 IME 冒烟：薄封装工作区验收脚本（路径见 `mise.toml` 注释） |
+| `mise run accept:g3 [--exe ...] [--rows ...] [--tag ...]` | 10k 列表性能：薄封装工作区验收脚本（路径见 `mise.toml` 注释） |
+
+GUI 相关任务（`golden` / `accept:*` / `launch` 拉起的窗口）必须在 Anode 座席里跑：
+先 `seat_status` → `seat_lease acquire` → `seat_display 2560x1440@125%`，完事 `seat_lease release`。
+座席里执行同一条 `mise run ...` 即可；脚本用相对路径定位工作区脚本，不硬编码本机路径。
 
 ## 健康与错误码
 

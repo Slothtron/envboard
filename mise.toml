@@ -3,7 +3,8 @@
 #
 # rust 不在 [tools] 管理：由 rust-toolchain.toml（rustup）钉死，避免双头；
 # [env] 的 RUSTUP_TOOLCHAIN 防本机 mise 全局 rust 版本压过 rust-toolchain.toml。
-# 任务 recipe 一律单命令、不用 `&&`，多步用 depends 串（sh 与 PowerShell 均可）。
+# 所有任务都是 file tasks（mise-tasks/）：路径即任务名，/ → :；
+# #MISE 写配置（description / depends / env），#USAGE 写参数；参数原样透传。
 #
 # 交付形态是 NSH 原生壳（crates/app/nsh）：纯 Rust，无前端工具链。
 # Tauri 壳与 frontend/ 已退场（git 历史可查），node/pnpm 不再需要。
@@ -15,64 +16,20 @@ jobs = 1
 [env]
 RUSTUP_TOOLCHAIN = "1.98.0"
 
-[tasks.dev]
-description = "开发运行（NSH 壳，真宿主；RUST_LOG=info 看装配日志）"
-run = "cargo run -p envboard-nsh"
-
-[tasks.test]
-description = "Rust 全量测试（参数透传给 cargo）"
-raw = true
-run = "cargo test"
-
 # ---------------------------------------------------------------------------
-# verify 链：判据一律在 Rust 测试里，任务只做编排。
+# 任务清单位于 mise-tasks/（mise run 列出全部，mise run <task> --help 看参数）：
+#   开发：      dev / test（test 的参数原样透传给 cargo）
+#   验证：      verify / verify-rust / verify-contract / verify-live
+#               verify-{fmt,clippy,check,build,test,doc} / live-manager
+#   构建：      build:release / build:harness
+#   界面验收：  golden [--update] / data-path / launch [kind]
+#   座席脚本：  accept:ime / accept:g3
+#
+# verify 链判据一律在 Rust 测试里，file task 只做编排：
 # cargo 调用一律 --locked --offline（可复现 + 离线可构建是验收项）；
 # clippy 只 --offline（它不消费锁文件）。遇错即停。
-# ---------------------------------------------------------------------------
-
-[tasks.verify-fmt]
-description = "格式检查"
-run = "cargo fmt --all --check"
-
-[tasks.verify-clippy]
-description = "lint（-D warnings）"
-run = "cargo clippy --workspace --all-targets --offline -- -D warnings"
-
-[tasks.verify-check]
-description = "全目标编译检查"
-run = "cargo check --workspace --all-targets --locked --offline"
-
-[tasks.verify-build]
-description = "全 workspace 构建"
-run = "cargo build --workspace --locked --offline"
-
-[tasks.verify-test]
-description = "全 workspace 测试"
-run = "cargo test --workspace --locked --offline"
-
-[tasks.verify-doc]
-description = "rustdoc 构建（契约住在 crate 文档里，文档必须能编译）"
-run = "cargo doc --workspace --no-deps --locked --offline"
-
-[tasks.verify-rust]
-description = "Rust 层：fmt / clippy / check / build / test / doc"
-depends = ["verify-fmt", "verify-clippy", "verify-check", "verify-build", "verify-test", "verify-doc"]
-
-[tasks.verify-contract]
-description = "契约层：84 个 fixture 的形状与消费"
-run = "cargo test -p envboard-contract-tests --locked --offline"
-
-[tasks.verify]
-description = "全量验证（Rust 层 + 契约层）"
-depends = ["verify-rust", "verify-contract"]
-
-[tasks.live-manager]
-description = "实机：引擎管理器（真 openssl/curl、真端口）"
-run = "cargo test --locked --offline -p envboard-engine --test live_manager -- --ignored --nocapture"
-
+#
 # NSH 形态的真机走查在 Anode 座席里做（golden / 数据面 / 托盘 / 单实例）：
 # 工作区 tools/envboard-p3-check/（验收脚本不进仓库，工作区分类规则）。
-
-[tasks.verify-live]
-description = "实机层（默认不在 verify 里；需要 openssl/curl 与真网络）"
-depends = ["live-manager"]
+# GUI 任务一律在 Anode 座席执行（见 AGENTS.md），不要在主屏跑。
+# ---------------------------------------------------------------------------
