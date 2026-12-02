@@ -1596,7 +1596,9 @@ fn body_note(body: &Body, prettyable: bool) -> impl IntoElement {
 fn copy_body(cap: Cap, text: String, pretty: bool) {
     let mut item = ClipboardItem::default();
     item.text = text;
-    set_clipboard_item(item);
+    // 0.7.2 的 set_clipboard_item 返回 Answer<ClipboardWrite>（must_use）：写入已派发，
+    // 回执只说系统是否接受；这里只提示"已复制"，显式丢弃。
+    drop(set_clipboard_item(item));
     actions::succeed(
         cap.ctx,
         if pretty {

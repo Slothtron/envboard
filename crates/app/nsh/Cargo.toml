@@ -33,7 +33,7 @@ chrono = "0.4"
 # 平台层只在 Windows 上存在；`default-features = false` 是不带 webview 的那套。
 # 注意：这条**不能**提升到 workspace.dependencies —— 那里不支持 target 条件表。
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "=0.6.1", default-features = false }
+nsh-platform-windows = { version = "=0.7.2", default-features = false }
 # N1（单实例）：命名管道占位 + 二次启动提示。版本钉 0.61.2（离线缓存已暖），
 # 只用 Pipes / FileSystem / Security / User32 四族。
 windows-sys = { version = "0.61.2", features = [

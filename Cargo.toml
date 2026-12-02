@@ -34,11 +34,11 @@ envboard-manager = { path = "crates/service/manager" }
 envboard-protocol = { path = "crates/core/protocol" }
 envboard-ui = { path = "crates/ui" }
 
-# NSH 0.6.1：Windows 侧 Mica + windowless RichEdit（IME 组词画在框内）都自带，
+# NSH 0.7.2：Windows 侧 Mica + windowless RichEdit（IME 组词画在框内）都自带，
 # 不引 webview。版本必须钉死：0.x 的小版本签过破坏性变更（事件枚举、
 # `MainWindowOptions` 的 `#[non_exhaustive]` 字段）。
-nsh-base = "=0.6.1"
-nsh-core = "=0.6.1"
+nsh-base = "=0.7.2"
+nsh-core = "=0.7.2"
 
 # 外部依赖：版本写在这里，成员一律 `workspace = true`。
 #

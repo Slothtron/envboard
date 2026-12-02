@@ -216,7 +216,9 @@ pub fn reallocate_port(cx: Ctx, name: String) {
 pub fn copy_proxy(cx: Ctx, command: String) {
     let mut item = ClipboardItem::default();
     item.text = command;
-    set_clipboard_item(item);
+    // 0.7.2 的 set_clipboard_item 返回 Answer<ClipboardWrite>（must_use）：act(action) 已派发写入，
+    // 回执只说系统是否接受；这里只提示"已复制"，不关心回执，显式丢弃。
+    drop(set_clipboard_item(item));
     succeed(cx, "代理地址已复制");
 }
 
