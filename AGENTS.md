@@ -27,8 +27,8 @@
 | `service/manager` | 环境 CRUD、端口分配、账本、锁、健康判定、reconcile、热装配 |
 | `service/admin` | `AdminService` 门面：入口校验 + 用例编排，传输无关 |
 | `service/host` | 唯一组合根：引擎装配、共享 CA 物化、管理器构造（含单实例锁） |
-| `app/nsh` | NSH 0.6.1 壳（唯一发布物）：`model`（业务语义）/ `pages`（布局）/ `shell`（标题栏与状态条）/ `service`（数据面唯一入口） |
-| `ui` | 设计系统：24 个颜色角色、度量、字阶、八原语、`themes/default.json` |
+| `app/nsh` | NSH 0.8.0 壳（唯一发布物）：`model`（业务语义）/ `pages`（布局）/ `shell`（标题栏与状态条）/ `service`（数据面唯一入口） |
+| `ui` | 设计系统：25 个语义色角色（主题 39 键 × 浅/深）、度量、字阶、一组原语、`themes/default.json` |
 | `tests/contract-tests` | golden fixture 的形状与语义消费 |
 
 1. **引擎装配符号只许出现在 `crates/service/host`。** admin 与 nsh 只认
@@ -40,8 +40,15 @@
    `reconcile_health` / `ledger` / `observability` / `debug_capture` / `projection`
    …），跨域共享私有项留在 `manager.rs` 并收窄可见性；一个文件不为别的域定义方法。
 4. `domain` / `rules` 是纯逻辑：不引 tokio / rustls 等运行时库。
-5. GUI 框架：**发布物只用 NSH 0.6.1**，只允许出现在 `crates/ui` 与
+5. GUI 框架：**发布物只用 NSH 0.8.0**，只允许出现在 `crates/ui` 与
    `crates/app/nsh`；不许引入第二套界面栈（Tauri / webview / GPUI 均已退场）。
+   0.7 起是窗口模型 v2：`main_window()` 是不可见 host（请求全空操作），可见窗口必须由
+   `desktop::window()` 在组件树里声明；窗口 handle 经 `winref` 在渲染时取一次，
+   托盘 / 单实例 / 退出路径都用它，退出走 `desktop::quit()` 而非 `window.close()`。
+5a. **骨架与组件唯一入口**：页面骨架（`page_frame`）、工具条、空态、错误条、模态壳、
+    表格行、状态格等公共结构只在 `crates/ui` 定义一次，页面只组合、不重写；
+    同一语义（如「刷新」）不许出现两套按钮组件。跨子页签的结构/顺序必须一致，
+    不一致视为 bug。
 6. `crates/ui/Cargo.toml` 不出现任何 `envboard-*` 业务依赖；`ui` 不读实例、不调门面、
    不认识“环境/规则/端口”。守门测试在 `crates/ui/tests/`（令牌对账、零 hex、依赖面）。
 7. 界面颜色只在 `crates/ui/themes/default.json` 定义，代码里经 `tokens` 的具名角色取；
