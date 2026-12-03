@@ -52,7 +52,7 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .border_b_1()
         .border_color(t::divider)
         .bg(t::page)
-        .child(super::search_input(
+        .child(ui::search_input(
             "搜索代理名称、主机、端口或引用环境",
             search,
         ))
@@ -75,8 +75,8 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
 
 fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
     match ctx.proxies.get() {
-        ProxiesState::Idle | ProxiesState::Loading => centered("正在读取上游代理…"),
-        ProxiesState::Failed(error) => centered(&format!(
+        ProxiesState::Idle | ProxiesState::Loading => ui::centered_message("正在读取上游代理…"),
+        ProxiesState::Failed(error) => ui::centered_message(format!(
             "代理目录读取失败：{} · {}",
             error.code.as_str(),
             error.message
@@ -89,7 +89,7 @@ fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 } else {
                     "没有匹配的代理，换个关键词试试。"
                 };
-                return centered(hint);
+                return ui::empty_state(hint);
             }
             view()
                 .flex_col()
@@ -104,21 +104,6 @@ fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 .into_element()
         }
     }
-}
-
-fn centered(message: &str) -> AnyElement {
-    view()
-        .flex_1()
-        .w_full()
-        .items_center()
-        .justify_center()
-        .child(
-            text(message.to_owned())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_secondary),
-        )
-        .into_element()
 }
 
 fn proxy_row(ctx: Ctx, item: crate::model::catalog::ProxyItem) -> impl IntoElement {

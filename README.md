@@ -67,7 +67,7 @@
 数据面是纯 Rust 的进程内代理：一个环境一个线程、一个 current-thread runtime、一个
 监听端口；`ConnectTarget` 是唯一接缝（只改"连到哪"，不动请求内容与 SNI）；配置经
 `ArcSwap` 原子换入快照，失败整套拒绝、旧快照继续服务；数据面写日志走有界总线，
-永不阻塞。界面是 NSH 0.6.1 原生壳，管理动作进程内直调 `AdminService` 门面，与传输无关。
+永不阻塞。界面是 NSH 0.8.0 原生壳，管理动作进程内直调 `AdminService` 门面，与传输无关。
 
 依赖单向：`protocol/events ← engine ← manager ← admin ← host ← nsh`；契约住在
 各 crate 的 rustdoc 与 `tests/contract-tests/` 的 84 个 golden fixture 里，不在独立

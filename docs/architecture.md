@@ -49,10 +49,10 @@ crates/
                      EngineSpec 编译与热装配
     admin            Admin 管理门面：类型化入口校验 + 用例编排，传输无关
     host             唯一组合根：引擎装配 + 共享 CA 物化 + 管理器构造（含单实例锁）
-  ui/            设计系统：24 个颜色角色、度量、字阶、八原语、themes/default.json
-                 （不依赖任何业务 crate，守门测试在 ui/tests/）
+  ui/            设计系统：25 个语义色角色（主题 39 键 × 浅/深）、度量、字阶、
+                 一组原语、themes/default.json（不依赖业务 crate，守门在 ui/tests/）
   app/           交付形态
-    nsh              NSH 0.6.1 原生壳 = 唯一入口与发布物：model（业务语义）/
+    nsh              NSH 0.8.0 原生壳 = 唯一入口与发布物：model（业务语义）/
                      pages（布局）/ shell（标题栏与状态条）/ service（数据面唯一入口）/
                      tray · single_instance · shutdown（托盘 / 单实例 / 退出）
 tests/
@@ -62,7 +62,7 @@ mise.toml        本地开发环境：Rust 工具链锁定 + 任务入口
 
 分层纪律（结构与评审承载，不设机械门禁）：protocol / events 是叶子；engine 的
 domain / rules 是纯逻辑；**引擎装配只住 `crates/service/host`**；**本仓没有命令行
-解析库**（启动方式走环境变量与便携标记）；**GUI 框架只用 NSH 0.6.1**（只许出现在
+解析库**（启动方式走环境变量与便携标记）；**GUI 框架只用 NSH 0.8.0**（只许出现在
 `crates/ui` 与 `crates/app/nsh`）；全部 crate 显式 `publish = false`（发布物是
 二进制，不是 crate）。
 

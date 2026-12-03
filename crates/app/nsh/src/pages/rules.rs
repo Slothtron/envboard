@@ -48,7 +48,7 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .border_b_1()
         .border_color(t::divider)
         .bg(t::page)
-        .child(super::search_input("搜索规则集或引用环境", search))
+        .child(ui::search_input("搜索规则集或引用环境", search))
         .child(ui::spacer(12.0))
         .child(view().flex_1())
         .child(forms::button(
@@ -68,8 +68,8 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
 
 fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
     match ctx.rules.get() {
-        RulesState::Idle | RulesState::Loading => centered("正在读取规则库…"),
-        RulesState::Failed(error) => centered(&format!(
+        RulesState::Idle | RulesState::Loading => ui::centered_message("正在读取规则库…"),
+        RulesState::Failed(error) => ui::centered_message(format!(
             "规则库读取失败：{} · {}",
             error.code.as_str(),
             error.message
@@ -82,7 +82,7 @@ fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 } else {
                     "没有匹配的规则集，换个关键词试试。"
                 };
-                return centered(hint);
+                return ui::empty_state(hint);
             }
             view()
                 .flex_col()
@@ -97,21 +97,6 @@ fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 .into_element()
         }
     }
-}
-
-fn centered(message: &str) -> AnyElement {
-    view()
-        .flex_1()
-        .w_full()
-        .items_center()
-        .justify_center()
-        .child(
-            text(message.to_owned())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_secondary),
-        )
-        .into_element()
 }
 
 fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement {

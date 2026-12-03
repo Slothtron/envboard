@@ -1,10 +1,10 @@
-# envboard-nsh —— NSH 0.6.1 的壳。lib 给 golden 挂测试，bin 是起窗的那一版。
+# envboard-nsh —— NSH 0.8.0 的壳。lib 给 golden 挂测试，bin 是起窗的那一版。
 #
 # 数据面只在 `service.rs` 里出现：`pages` / `shell` 认的是 `model::Env` 与 `actions::Ctx`，
 # 所以管理门面、组合根、协议词汇这三个依赖**不许**漏到界面代码里（D-2）。
 [package]
 name = "envboard-nsh"
-description = "envboard 的 NSH 0.6.1 交付形态（唯一发布物）"
+description = "envboard 的 NSH 0.8.0 交付形态（唯一发布物）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

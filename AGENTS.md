@@ -1,6 +1,6 @@
 # envboard
 
-单一发布物：Windows 桌面应用 `envboard`（NSH 0.6.1 原生壳 + 进程内代理引擎）。
+单一发布物：Windows 桌面应用 `envboard`（NSH 0.8.0 原生壳 + 进程内代理引擎）。
 本文件面向所有在仓库内工作的 AI agent 与人类贡献者，约定结构、契约与验证规则；
 新增代码必须遵守，发现偏差先归位再继续。人的导览见 [README](README.md)，
 使用与构建见 [docs/](docs/)。

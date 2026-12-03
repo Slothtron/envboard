@@ -25,6 +25,9 @@ pub const CONTROL_H: f32 = 32.0;
 /// 表单标签、控件、说明之间的紧凑间距。
 pub const FIELD_GAP: f32 = 4.0;
 
+/// 三个子页签共用的搜索框宽度。
+pub const SEARCH_W: f32 = 300.0;
+
 /// 多行输入框的初始最小高度。
 pub const MULTILINE_MIN_H: f32 = 72.0;
 

@@ -76,7 +76,7 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
         .border_b_1()
         .border_color(t::divider)
         .bg(t::page)
-        .child(super::search_input("搜索环境、端口或规则", search))
+        .child(ui::search_input("搜索环境、端口或规则", search))
         .child(ui::spacer(12.0))
         .child(ui::pill_live(
             "全部",

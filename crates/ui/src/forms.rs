@@ -1,6 +1,6 @@
 //! 表单与按钮的统一样式层。
 //!
-//! 行为来自 NSH 0.6.1：输入框的 `masked` / `multiline` / `max_length`、
+//! 行为来自 NSH 0.8.0：输入框的 `masked` / `multiline` / `max_length`、
 //! 按钮与选择控件的禁用态、键盘焦点和读屏语义都由基座负责；这里只定义
 //! envboard 的尺寸、颜色与状态样式。所有颜色都经 [`crate::tokens`] 取用。
 
@@ -182,6 +182,21 @@ where
     input_base(value, on_change, placeholder).h(px(m::CONTROL_H))
 }
 
+/// 子页签共用的搜索框：样式只在 [`text_input`] 里定义一次，这里只钉宽度，
+/// 并接住「文本变了就写回信号」这一步，页面不再手写一份 `input()`。
+pub fn search_input<P>(placeholder: P, search: nsh_core::element::Signal<String>) -> Input
+where
+    P: IntoReactive<String> + 'static,
+{
+    let for_change = search;
+    text_input(
+        search,
+        move |text: &str| for_change.set(text.to_owned()),
+        placeholder,
+    )
+    .w(px(m::SEARCH_W))
+}
+
 /// 多行文本输入框，复用 NSH 原生 `multiline` 与内容高度测量。
 pub fn multiline_input<V, O, P>(value: V, on_change: O, placeholder: P) -> Input
 where
@@ -291,22 +306,6 @@ where
         })
 }
 
-/// [`select`] 的同义入口：字段语义是“选择一个选项”时读起来更自然。
-pub fn choice<I, V, O>(
-    items: I,
-    value: V,
-    on_change: O,
-    placeholder: &'static str,
-    disabled: impl IntoReactive<bool>,
-) -> SelectElement
-where
-    I: IntoIterator<Item = SelectItem>,
-    V: IntoReactive<Option<SharedString>> + 'static,
-    O: Fn(&Option<SharedString>) + 'static,
-{
-    select(items, value, on_change, placeholder, disabled)
-}
-
 /// 复选控件。`checked` 与 `on_change` 构成受控值，禁用态由 NSH 阻断激活。
 pub fn checkbox<L, C, O>(
     label: L,
@@ -414,6 +413,8 @@ pub enum ButtonVariant {
 }
 
 /// 统一按钮，包含 hover、pressed、focus-visible 与 disabled 状态。
+///
+/// 标签、墨色、禁用态都从这里的同一份样式出；页面不再自备按钮构造。
 pub fn button<L, O>(
     label: L,
     variant: ButtonVariant,
@@ -424,13 +425,35 @@ where
     L: IntoReactive<SharedString> + 'static,
     O: Fn() + 'static,
 {
+    let default_ink: fn() -> AdaptiveColor = match variant {
+        ButtonVariant::Primary | ButtonVariant::Destructive => t::on_accent,
+        ButtonVariant::Secondary => t::ink,
+        ButtonVariant::Text => t::ink_secondary,
+    };
+    button_with_ink(label, variant, default_ink, disabled, on_press)
+}
+
+/// [`button`] 的墨色可覆盖版：操作列按语义取 `t::critical` / `t::accent_ink` 等角色时
+/// 走这里，样式仍只有一份，不另起一套 `btn_text_live`。
+pub fn button_with_ink<L, I, O>(
+    label: L,
+    variant: ButtonVariant,
+    ink: I,
+    disabled: impl IntoReactive<bool>,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    O: Fn() + 'static,
+{
     let disabled = disabled.into_reactive();
     let disabled_ink = disabled.clone();
-    let (height, horizontal, ink): (f32, f32, fn() -> AdaptiveColor) = match variant {
-        ButtonVariant::Primary => (m::CONTROL_H, 14.0, t::on_accent),
-        ButtonVariant::Secondary => (m::CONTROL_H, 14.0, t::ink),
-        ButtonVariant::Destructive => (m::CONTROL_H, 14.0, t::on_accent),
-        ButtonVariant::Text => (24.0, 6.0, t::ink_secondary),
+    let (height, horizontal): (f32, f32) = match variant {
+        ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
+            (m::CONTROL_H, 14.0)
+        }
+        ButtonVariant::Text => (24.0, 6.0),
     };
 
     let mut button = base_button()
@@ -473,6 +496,40 @@ where
                 }
             }),
     )
+}
+
+// 四个语义别名只有转发，没有第二份样式：页面按语义挑名字，改样式只改上面的 button。
+pub fn primary_button<L, O>(label: L, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button(label, ButtonVariant::Primary, false, on)
+}
+
+pub fn secondary_button<L, O>(label: L, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button(label, ButtonVariant::Secondary, false, on)
+}
+
+pub fn destructive_button<L, O>(label: L, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button(label, ButtonVariant::Destructive, false, on)
+}
+
+pub fn text_button<L, I, O>(label: L, ink: I, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    O: Fn() + 'static,
+{
+    button_with_ink(label, ButtonVariant::Text, ink, false, on)
 }
 
 #[cfg(test)]

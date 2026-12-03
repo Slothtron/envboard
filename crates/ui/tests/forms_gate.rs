@@ -1,8 +1,51 @@
-//! 表单设计系统的结构守门：确保控件行为仍由 NSH 0.6.1 提供，
+//! 表单设计系统的结构守门：确保控件行为仍由 NSH 0.8.0 提供，
 //! envboard 只负责 token 化样式，且对话框正文有唯一的滚动所有者。
 
 const FORMS: &str = include_str!("../src/forms.rs");
 const PRIMITIVES: &str = include_str!("../src/primitives.rs");
+const PAGES: &str = include_str!("../../app/nsh/src/pages.rs");
+const RULES: &str = include_str!("../../app/nsh/src/pages/rules.rs");
+const PROXIES: &str = include_str!("../../app/nsh/src/pages/proxies.rs");
+
+#[test]
+fn button_and_search_input_have_one_definition() {
+    for name in [
+        "pub fn button<",
+        "pub fn button_with_ink<",
+        "pub fn search_input<",
+    ] {
+        assert!(FORMS.contains(name), "统一入口 `{name}` 必须从 forms 定义");
+    }
+    // primitives 只按旧名再导出，不许再藏一份样式定义。
+    assert!(
+        PRIMITIVES.contains("destructive_button as btn_destructive"),
+        "primitives 应从 forms 再导出按钮语义名"
+    );
+    for forbidden in ["pub fn btn_primary", "pub fn btn_subtle", "pub fn btn_text"] {
+        assert!(
+            !PRIMITIVES.contains(forbidden),
+            "`{forbidden}` 在 primitives 里重复定义了按钮样式"
+        );
+    }
+    assert!(
+        !PAGES.contains("fn search_input"),
+        "页面不得再手写搜索框：统一用 envboard_ui::search_input"
+    );
+}
+
+#[test]
+fn empty_state_has_one_definition() {
+    assert!(
+        PRIMITIVES.contains("pub fn centered_message"),
+        "居中说明/空态的样式应在 primitives 定义一次"
+    );
+    for src in [RULES, PROXIES] {
+        assert!(
+            !src.contains("fn centered("),
+            "rules/proxies 不得各自再写一份居中说明"
+        );
+    }
+}
 
 #[test]
 fn form_controls_reuse_nsh_native_input_modes() {

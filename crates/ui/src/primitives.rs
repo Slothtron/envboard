@@ -11,6 +11,10 @@ use nsh_core::prelude::*;
 
 use crate::{font as f, metrics as m, tokens as t};
 
+// 按钮 / 搜索框的唯一实现住在 `forms`；这里再导出一次，页面沿用 `primitives as ui`
+// 的别名即可，不必为一次改名改掉每个页面的 import。再导出不是第二份样式。
+pub use crate::forms::{ButtonVariant, button, button_with_ink, search_input};
+
 // ---- 语气与形状 ----------------------------------------------------------
 
 /// 颜色的四档语气。只有这四档：多一档就没人记得住哪档该用在哪。
@@ -296,56 +300,12 @@ pub fn toned_divider() -> impl IntoElement {
     view().w_full().h(px(1.0)).bg(t::control_stroke)
 }
 
-pub fn btn_primary<L, O>(label: L, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    O: Fn() + Copy + 'static,
-{
-    crate::forms::button(label, crate::forms::ButtonVariant::Primary, false, on)
-}
-
-pub fn btn_subtle<L, O>(label: L, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    O: Fn() + Copy + 'static,
-{
-    crate::forms::button(label, crate::forms::ButtonVariant::Secondary, false, on)
-}
-
-/// 只当文字看的按钮：操作列、抽屉的 ✕、删除环境。24 高，四周 6 pt 留白刚好能点中。
-pub fn btn_text<L, O>(label: L, ink: fn() -> AdaptiveColor, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    O: Fn() + Copy + 'static,
-{
-    btn_text_live(label, ink, on)
-}
-
-/// [`btn_text`] 的随行版：文案与墨色随行变（虚拟列表里同一格会挪给另一行，
-/// 行内动作按钮的字与色必须跟着重取）。
-pub fn btn_text_live<L, I, O>(label: L, ink: I, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    I: Fn() -> AdaptiveColor + Copy + 'static,
-    O: Fn() + Copy + 'static,
-{
-    view()
-        .h(px(24.0))
-        .px(px(6.0))
-        .flex_row()
-        .items_center()
-        .rounded(px(m::RADIUS))
-        .hover(|s| s.bg(t::hover_fill))
-        .active(|s| s.opacity(0.86))
-        .focus_visible(crate::forms::focus_ring)
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(ink),
-        )
-}
+// 四个按钮语义名的**定义全在 `forms`**（那里只有一份样式），这里按旧名再导出一次，
+// 页面沿用 `primitives as ui` 的别名即可；改名不产生第二套按钮组件。
+pub use crate::forms::{
+    destructive_button as btn_destructive, primary_button as btn_primary,
+    secondary_button as btn_subtle, text_button as btn_text, text_button as btn_text_live,
+};
 
 /// 筛选片：标签 + 计数，选中态由它自己的闭包决定颜色。
 ///
@@ -504,6 +464,28 @@ pub fn section_label(label: &'static str) -> impl IntoElement {
     )
 }
 
+/// 内容区居中说明：加载中、读取失败、列表空态共用这一处样式。
+/// rules 与 proxies 原先各写一份逐字相同的 `centered`，由此收口。
+pub fn centered_message(message: impl Into<SharedString>) -> AnyElement {
+    view()
+        .flex_1()
+        .w_full()
+        .items_center()
+        .justify_center()
+        .child(
+            text(message.into())
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .text_color(t::ink_secondary),
+        )
+        .into_element()
+}
+
+/// [`centered_message`] 的语义名：列表没有可显示的行时用它。
+pub fn empty_state(message: impl Into<SharedString>) -> AnyElement {
+    centered_message(message)
+}
+
 /// 键（84 pt，二级墨）+ 值，行高 28。
 pub fn kv(
     k: impl IntoReactive<SharedString> + 'static,
@@ -621,7 +603,13 @@ where
                                 .text_color(t::ink_secondary),
                         ),
                 )
-                .child(btn_text("关闭", t::ink_tertiary, on_close)),
+                .child(button_with_ink(
+                    "关闭",
+                    ButtonVariant::Text,
+                    t::ink_tertiary,
+                    false,
+                    on_close,
+                )),
         )
 }
 
@@ -733,12 +721,5 @@ where
     }
 }
 
-/// 破坏性动作的实心按钮：**全仓唯一一处胭脂填充**（删除环境）。
-/// 其余“危险”只用文字/描边（`btn_text` + `t::critical`）—— 面积律见设计语言 §3。
-pub fn btn_destructive<L, O>(label: L, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    O: Fn() + Copy + 'static,
-{
-    crate::forms::button(label, crate::forms::ButtonVariant::Destructive, false, on)
-}
+// 破坏性动作的实心按钮是**全仓唯一一处胭脂填充**（删除环境），定义见
+// `forms::destructive_button`；其余“危险”只用文字/描边（`btn_text` + `t::critical`）。
