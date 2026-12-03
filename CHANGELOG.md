@@ -4,7 +4,7 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
 标签发布，与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## Unreleased — NSH 0.8.0 升级与骨架治理
+## 0.5.0 — 2026-12-03（NSH 0.8.0 升级与骨架治理）
 
 - **升级注意**：原生壳从 NSH 0.6.1 经 0.7.2 升到 **0.8.0**，采用窗口模型 v2：
   `main_window()` 只是不可见的宿主，可见窗口由 `desktop::window()` 在组件树里声明；
