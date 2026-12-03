@@ -154,7 +154,9 @@ jobs:
             '        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {'
             '            uint owner;'
             '            GetWindowThreadProcessId(hWnd, out owner);'
-            '            if (owner != processId || !IsWindowVisible(hWnd)) return true;'
+            '            // CI runner 没有交互桌面，IsWindowVisible 不可靠：只认窗口存在。'
+            '            // NSH 0.7+ 窗口模型 v2 下 app host 与可见窗口都是 NshWindow。'
+            '            if (owner != processId) return true;'
             '            var title = new StringBuilder(256);'
             '            GetWindowText(hWnd, title, title.Capacity);'
             '            if (title.ToString().IndexOf("envboard", StringComparison.OrdinalIgnoreCase) < 0) return true;'
@@ -199,12 +201,13 @@ jobs:
               $window = [EnvboardSmokeWindow]::Find([uint32] $process.Id)
               $hostReady = (Test-Path -LiteralPath $stderrLog -PathType Leaf) -and [bool] (Select-String -LiteralPath $stderrLog -Encoding UTF8 -SimpleMatch "宿主已就绪" -Quiet -ErrorAction SilentlyContinue)
               $dbReady = Test-SqliteHeader $db
+              $last = "window=$($window -ne [IntPtr]::Zero) hostReady=$hostReady dbReady=$dbReady"
               if ($window -ne [IntPtr]::Zero -and $hostReady -and $dbReady) {
                 return [pscustomobject]@{ Window = $window; StateDb = $db }
               }
               Start-Sleep -Milliseconds 250
             }
-            throw "Timed out waiting for window, host readiness log, and SQLite state.db under '$stateDir'."
+            throw "Timed out waiting for window, host readiness log, and SQLite state.db under '$stateDir' (last: $last)."
           }
 
           function Stop-App([System.Diagnostics.Process] $process) {
