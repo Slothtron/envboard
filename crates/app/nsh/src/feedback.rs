@@ -76,12 +76,15 @@ impl Feedback {
 
     /// 状态条中段当前该显示哪条。页面错误只盖过同一屏的读取错误；
     /// 宿主连接故障始终优先，写错误最后，避免普通写入失败伪装成断连。
-    pub fn active(&self, on_cert_page: bool) -> Option<&Notice> {
-        self.active_channel(on_cert_page).map(|(_, notice)| notice)
+    pub fn active(&self, page: usize, section: usize) -> Option<&Notice> {
+        self.active_channel(page, section).map(|(_, notice)| notice)
     }
 
-    pub fn active_channel(&self, on_cert_page: bool) -> Option<(Channel, &Notice)> {
-        let scoped = if on_cert_page {
+    /// `page`/`section` 决定谁盖过谁：证书与抓包页、以及规则/代理子页的页面错误
+    /// 直接对应屏上内容，比环境列表的读取错误更该先显示；环境实例页反过来。
+    pub fn active_channel(&self, page: usize, section: usize) -> Option<(Channel, &Notice)> {
+        let page_error_first = page != 0 || section != 0;
+        let scoped = if page_error_first {
             self.page
                 .as_ref()
                 .map(|notice| (Channel::Page, notice))
@@ -119,14 +122,14 @@ mod tests {
         assert!(feedback.connection.is_none());
         assert!(
             feedback
-                .active(false)
+                .active(0, 0)
                 .is_some_and(|notice| notice.title == "操作未生效")
         );
 
         feedback.set(Channel::Connection, "宿主启动失败", error(None));
         assert!(
             feedback
-                .active(false)
+                .active(0, 0)
                 .is_some_and(|notice| notice.title == "宿主启动失败")
         );
     }
@@ -139,7 +142,7 @@ mod tests {
         feedback.clear(Channel::Read);
         assert!(feedback.read.is_none());
         assert_eq!(
-            feedback.active(false).map(|notice| notice.title),
+            feedback.active(0, 0).map(|notice| notice.title),
             Some("操作未生效")
         );
     }
@@ -200,7 +203,7 @@ mod tests {
             Error::internal_error("启动失败：回传通道已断开"),
         );
         assert!(feedback.connection.is_none());
-        assert_eq!(feedback.active(false).unwrap().title, "操作未生效");
+        assert_eq!(feedback.active(0, 0).unwrap().title, "操作未生效");
     }
 
     #[test]

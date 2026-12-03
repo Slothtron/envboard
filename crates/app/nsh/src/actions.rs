@@ -32,6 +32,8 @@ use crate::service;
 pub struct Ctx {
     /// 顶层页签（0 环境 / 1 证书 / 2 抓包）。抓包是正式页面，不再是环境页的二选一。
     pub page: Signal<usize>,
+    /// 环境页的子页签（0 实例 / 1 规则 / 2 上游代理），与 page 一起决定反馈优先级。
+    pub section: Signal<usize>,
     pub envs: Signal<Vec<Env>>,
     /// 四通道反馈：标题与完整错误信封存在各自槽里，不共用「有错」布尔值。
     pub feedback: Signal<Feedback>,
@@ -66,18 +68,20 @@ pub struct Ctx {
 
 impl Ctx {
     /// 页面行内条与状态条共用同一选择规则；关闭时只清当前可见的那一条。
-    pub fn inline_notice(&self, on_cert_page: bool) -> Option<(Channel, Notice)> {
+    /// 页面行内条与状态条共用的唯一出口：判据交给 `feedback.active(page, section)`，
+    /// 页面不再传 `true/false` 猜自己在哪（抓包升为顶层页后布尔已经不够用）。
+    pub fn inline_notice(&self) -> Option<(Channel, Notice)> {
         self.feedback
             .get()
-            .active_channel(on_cert_page)
+            .active_channel(self.page.get(), self.section.get())
             .map(|(channel, notice)| (channel, notice.clone()))
     }
 
-    pub fn dismiss_inline(&self, on_cert_page: bool) {
+    pub fn dismiss_inline(&self) {
         let channel = self
             .feedback
             .get()
-            .active_channel(on_cert_page)
+            .active_channel(self.page.get(), self.section.get())
             .map(|(channel, _)| channel);
         if let Some(channel) = channel {
             self.feedback.update(|feedback| feedback.clear(channel));

@@ -198,6 +198,10 @@ impl DetailView {
 }
 
 /// 页面手上的全部信号（`Ctx` 是 `Copy`，`Memo` 也是，所以这整包也是 `Copy`）。
+///
+/// 所有权归属（治理批次 3）：`Cap` 是**抓包页私有的视图状态**，不是业务状态，
+/// 因此不并入 `Ctx`，也不从 shell 的 overlay_host 去够它。详情浮层随抓包页一起
+/// 挂载/卸载，页面离开时所有订阅与定时器一起消失 —— 这正是它该有的生命周期。
 #[derive(Clone, Copy)]
 struct Cap {
     ctx: Ctx,

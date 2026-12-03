@@ -37,15 +37,16 @@ pub fn env_page(
                 move || toolbar(ctx, filter, search),
             )
             .into_element(),
-            // 行内错误条：写操作失败后停在这里，位置在内容流里，不是浮层。
+            // 行内错误条只属于实例页；规则/代理子页的错误在各自内容区里显示，
+            // 两处都画就是双显（治理批次 3）。
             when(
-                move || ctx.inline_notice(false).is_some(),
+                move || section.get() == 0 && ctx.inline_notice().is_some(),
                 move || {
-                    let (_, notice) = ctx.inline_notice(false).expect("error bar is visible");
+                    let (_, notice) = ctx.inline_notice().expect("error bar is visible");
                     ui::error_bar(
                         move || notice.title,
                         notice.line(),
-                        move || ctx.dismiss_inline(false),
+                        move || ctx.dismiss_inline(),
                     )
                 },
             )

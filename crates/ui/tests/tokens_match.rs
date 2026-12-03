@@ -9,6 +9,50 @@ use std::collections::BTreeSet;
 
 use envboard_ui::tokens::ROLES;
 
+const TOKENS: &str = include_str!("../src/tokens.rs");
+const METRICS: &str = include_str!("../src/metrics.rs");
+const SOURCES: [&str; 5] = [
+    include_str!("../src/font.rs"),
+    include_str!("../src/forms.rs"),
+    include_str!("../src/metrics.rs"),
+    include_str!("../src/primitives.rs"),
+    include_str!("../src/tokens.rs"),
+];
+
+/// 从 `t::name` / `m::name` 里取出被引用名字；不启用正则依赖，扫字节即可。
+fn refs(src: &str, prefix: &str) -> BTreeSet<String> {
+    let bytes = src.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0;
+    while i + prefix.len() < bytes.len() {
+        let boundary = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        if boundary && &bytes[i..i + prefix.len()] == prefix.as_bytes() {
+            let start = i + prefix.len();
+            let mut end = start;
+            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+                end += 1;
+            }
+            if end > start {
+                out.insert(src[start..end].to_owned());
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn declared(src: &str, keyword: &str) -> BTreeSet<String> {
+    src.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix(keyword)?;
+            let name = rest.split(['(', ':']).next()?.trim();
+            (!name.is_empty()).then(|| name.to_owned())
+        })
+        .collect()
+}
+
 /// NSH 内置控件（输入框、滚动条、菜单等）用的组件层键，共 14 个。
 const CONTROL_KEYS: [&str; 14] = [
     "background",
@@ -76,6 +120,45 @@ fn role_list_is_the_whole_set_and_has_no_duplicates() {
     }
     assert_eq!(seen.len(), 25, "语义角色是 25 个，改数量前先改设计系统 §2");
     assert_eq!(seen.len() + CONTROL_KEYS.len(), 39, "一套令牌是 39 键");
+}
+
+#[test]
+fn each_appearance_has_exactly_39_keys() {
+    let v = theme();
+    for appearance in ["light", "dark"] {
+        let map = set(&v, appearance);
+        assert_eq!(
+            map.len(),
+            39,
+            "{appearance} 应有 25 语义键 + 14 组件键 = 39，实为 {}",
+            map.len()
+        );
+    }
+}
+
+#[test]
+fn every_token_and_metric_reference_is_declared() {
+    let token_fns = declared(TOKENS, "pub fn ");
+    let metric_consts = declared(METRICS, "pub const ");
+    assert_eq!(token_fns.len(), 25, "取色函数应有 25 个");
+    assert!(!metric_consts.is_empty(), "metrics.rs 解析失效了");
+
+    let mut bad_tokens = Vec::new();
+    let mut bad_metrics = Vec::new();
+    for src in SOURCES {
+        for name in refs(src, "t::") {
+            if !token_fns.contains(&name) {
+                bad_tokens.push(name);
+            }
+        }
+        for name in refs(src, "m::") {
+            if !metric_consts.contains(&name) {
+                bad_metrics.push(name);
+            }
+        }
+    }
+    assert!(bad_tokens.is_empty(), "未声明的取色函数：{bad_tokens:?}");
+    assert!(bad_metrics.is_empty(), "未声明的度量常量：{bad_metrics:?}");
 }
 
 #[test]

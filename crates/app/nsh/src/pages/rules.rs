@@ -9,16 +9,9 @@ use crate::model::catalog::{RulesState, filtered_rules};
 
 pub(super) fn rules_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
+    // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
     if matches!(ctx.rules.get_untracked(), RulesState::Idle) {
         actions::refresh_rules(ctx);
-    }
-
-    let synthetic = crate::harness_flag("NG_GOLDEN");
-    if synthetic && matches!(ctx.rules.get_untracked(), RulesState::Idle) {
-        ctx.rules.set(RulesState::Ready(vec![
-            "api-rewrite".to_owned(),
-            "mock-json".to_owned(),
-        ]));
     }
 
     // 根容器与内容窗格由 `frame` 统一定义；编辑器模态由 shell 的 modal_host 挂载。

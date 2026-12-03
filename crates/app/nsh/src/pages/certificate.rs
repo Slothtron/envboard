@@ -78,13 +78,13 @@ pub fn cert_page(ctx: Ctx) -> impl IntoElement {
         // 证书页也要有自己的错误条：安装/卸载失败是**这一页**的操作失败，
         // 不能只飘在环境页上方（那里用户根本看不见）。
         .child(when(
-            move || ctx.inline_notice(true).is_some(),
+            move || ctx.inline_notice().is_some(),
             move || {
-                let (_, notice) = ctx.inline_notice(true).expect("error bar is visible");
+                let (_, notice) = ctx.inline_notice().expect("error bar is visible");
                 ui::error_bar(
                     move || notice.title,
                     notice.line(),
-                    move || ctx.dismiss_inline(true),
+                    move || ctx.dismiss_inline(),
                 )
             },
         ))

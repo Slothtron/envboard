@@ -11,17 +11,12 @@ use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
 use crate::actions::{self, Ctx};
-use crate::model::catalog::{ProxiesState, filtered_proxies, fixture_proxies};
+use crate::model::catalog::{ProxiesState, filtered_proxies};
 
 pub(super) fn proxies_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
-    let synthetic = crate::harness_flag("NG_GOLDEN") || crate::harness_flag("NG_PLAIN");
-    if synthetic {
-        // 没有宿主（截图 / golden）时给样张，不把「读不到」误报成代理库空。
-        if !matches!(ctx.proxies.get_untracked(), ProxiesState::Ready(_)) {
-            ctx.proxies.set(ProxiesState::Ready(fixture_proxies()));
-        }
-    } else if matches!(ctx.proxies.get_untracked(), ProxiesState::Idle) {
+    // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
+    if matches!(ctx.proxies.get_untracked(), ProxiesState::Idle) {
         actions::refresh_proxies(ctx);
     }
 

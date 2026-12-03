@@ -210,6 +210,7 @@ pub fn App() -> impl IntoElement {
 
     let cx = Ctx {
         page,
+        section,
         envs,
         feedback,
         toast,
@@ -232,9 +233,25 @@ pub fn App() -> impl IntoElement {
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。
     set_color_scheme(theme.get().appearance());
 
+    // harness 只有一个播种入口：所有 NG_* 的样本数据都在 App 起来之前一次写进 Ctx，
+    // 页面函数只读信号，不再自己判 `NG_GOLDEN` 再 set（治理批次 3）。
     if flag("NG_GOLDEN") || flag("NG_PLAIN") {
         // 没有宿主也要有证书页：样本值 + 直接置位，截图与 golden 才稳定。
         ca.set(Some(model::fixture_ca()));
+        if !matches!(
+            proxies.get_untracked(),
+            model::catalog::ProxiesState::Ready(_)
+        ) {
+            proxies.set(model::catalog::ProxiesState::Ready(
+                model::catalog::fixture_proxies(),
+            ));
+        }
+    }
+    if flag("NG_GOLDEN") && !matches!(rules.get_untracked(), model::catalog::RulesState::Ready(_)) {
+        rules.set(model::catalog::RulesState::Ready(vec![
+            "api-rewrite".to_owned(),
+            "mock-json".to_owned(),
+        ]));
     }
 
     if flag("NG_CONFIRM") {
@@ -641,10 +658,10 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(view().flex_1())
         .child(
             text(move || {
-                if let Some(notice) = cx.feedback.get().active(page.get() != 0) {
+                if let Some(notice) = cx.feedback.get().active(page.get(), cx.section.get()) {
                     return notice.line();
                 }
-                if page.get() != 0 {
+                if page.get() == 1 {
                     let trusted = cx.ca.get().is_some_and(|ca| ca.trusted());
                     if trusted {
                         "证书已导入当前用户 ROOT 存储"
@@ -659,7 +676,12 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(move || {
-                if cx.feedback.get().active(page.get() != 0).is_some() {
+                if cx
+                    .feedback
+                    .get()
+                    .active(page.get(), cx.section.get())
+                    .is_some()
+                {
                     t::critical()
                 } else if page.get() == 0 {
                     t::caution_ink()

@@ -309,16 +309,8 @@ pub use crate::forms::{
 
 /// 筛选片：标签 + 计数，选中态由它自己的闭包决定颜色。
 ///
-/// 计数可以是闭包（`pill_live`）：M3 起它是从真数据现算的，切换环境、启停之后
-/// 同屏的四个计数必须一起动，不能等下次重开窗口。
-pub fn pill<S, O>(label: &'static str, count: usize, is_sel: S, on: O) -> impl IntoElement
-where
-    S: Fn() -> bool + Copy + 'static,
-    O: Fn() + Copy + 'static,
-{
-    pill_live(label, move || count, is_sel, on)
-}
-
+/// 计数是闭包：M3 起它是从真数据现算的，切换环境、启停之后同屏的四个计数必须
+/// 一起动，不能等下次重开窗口。静态版 `pill` 已删（无调用点，留着只是第二套名字）。
 pub fn pill_live<S, O, C>(label: &'static str, count: C, is_sel: S, on: O) -> impl IntoElement
 where
     S: Fn() -> bool + Copy + 'static,
