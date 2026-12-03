@@ -295,7 +295,12 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                 )
                 .into_element(),
             ];
-            ui::dialog_shell(760.0, title, note)(body, footer)
+            let shell = ui::dialog_shell(760.0, title.clone(), note);
+            nsh_base::dialog()
+                .label(title)
+                .animation(ModalAnimation::None)
+                .on_cancel(move || actions::close_env(ctx))
+                .child(shell(body, footer).into_element())
         },
     )
     .into_element()

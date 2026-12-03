@@ -21,21 +21,11 @@ pub(super) fn rules_page(ctx: Ctx) -> impl IntoElement {
         ]));
     }
 
-    view()
-        .flex_col()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .child(rules_toolbar(ctx, search))
-        .child(
-            view()
-                .flex_1()
-                .w_full()
-                .overflow_hidden()
-                .bg(t::layer)
-                .child(rules_body(ctx, search)),
-        )
-        .child(rule_editor(ctx))
+    // 根容器与内容窗格由 `frame` 统一定义；编辑器模态由 shell 的 modal_host 挂载。
+    super::frame::page_frame(
+        vec![rules_toolbar(ctx, search).into_element()],
+        vec![rules_body(ctx, search).into_element()],
+    )
 }
 
 fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
@@ -151,7 +141,7 @@ fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement
         ))
 }
 
-fn rule_editor(ctx: Ctx) -> AnyElement {
+pub fn rule_editor(ctx: Ctx) -> AnyElement {
     when(
         move || ctx.rule_editor.get().is_some(),
         move || {
@@ -227,9 +217,16 @@ fn rule_editor(ctx: Ctx) -> AnyElement {
                 )
                 .into_element(),
             ];
-            ui::dialog_shell(720.0, title, "hosts 风格规则；保存即热应用到绑定环境")(
-                body, footer,
-            )
+            let shell = ui::dialog_shell(
+                720.0,
+                title.clone(),
+                "hosts 风格规则；保存即热应用到绑定环境",
+            );
+            nsh_base::dialog()
+                .label(title)
+                .animation(ModalAnimation::None)
+                .on_cancel(move || actions::close_rule(ctx))
+                .child(shell(body, footer).into_element())
         },
     )
     .into_element()

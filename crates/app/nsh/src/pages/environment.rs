@@ -27,41 +27,40 @@ pub fn env_page(
     section: Signal<usize>,
     search: Signal<String>,
 ) -> impl IntoElement {
-    view()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .flex_col()
-        .child(sub_tabs(section))
-        .child(when(
-            move || section.get() == 0,
-            move || toolbar(ctx, filter, search),
-        ))
-        // 行内错误条：写操作失败后停在这里，位置在内容流里，不是浮层。
-        .child(when(
-            move || ctx.inline_notice(false).is_some(),
-            move || {
-                let (_, notice) = ctx.inline_notice(false).expect("error bar is visible");
-                ui::error_bar(
-                    move || notice.title,
-                    notice.line(),
-                    move || ctx.dismiss_inline(false),
-                )
-            },
-        ))
-        .child(
-            view()
-                .flex_1()
-                .w_full()
-                .overflow_hidden()
-                .bg(t::layer)
-                .child(when(
-                    move || section.get() == 0,
-                    move || instance_table(ctx, filter, search),
-                ))
-                .child(when(move || section.get() == 1, move || rules_page(ctx)))
-                .child(when(move || section.get() == 2, move || proxies_page(ctx))),
-        )
+    // 子页签、工具条、行内错误条都在「顶部区」；三个子页共用一个内容窗格。
+    // 根容器与窗格样式只在 `frame` 里定义一次，这里不重写。
+    super::frame::page_frame(
+        vec![
+            sub_tabs(section).into_element(),
+            when(
+                move || section.get() == 0,
+                move || toolbar(ctx, filter, search),
+            )
+            .into_element(),
+            // 行内错误条：写操作失败后停在这里，位置在内容流里，不是浮层。
+            when(
+                move || ctx.inline_notice(false).is_some(),
+                move || {
+                    let (_, notice) = ctx.inline_notice(false).expect("error bar is visible");
+                    ui::error_bar(
+                        move || notice.title,
+                        notice.line(),
+                        move || ctx.dismiss_inline(false),
+                    )
+                },
+            )
+            .into_element(),
+        ],
+        vec![
+            when(
+                move || section.get() == 0,
+                move || instance_table(ctx, filter, search),
+            )
+            .into_element(),
+            when(move || section.get() == 1, move || rules_page(ctx)).into_element(),
+            when(move || section.get() == 2, move || proxies_page(ctx)).into_element(),
+        ],
+    )
 }
 
 fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl IntoElement {
@@ -500,10 +499,11 @@ fn drawer_footer(ctx: Ctx, name: Signal<String>) -> impl IntoElement {
             actions::reallocate_port(ctx, name.get())
         }))
         .child(ui::spacer(8.0))
-        // 抓包是环境的下钻（桌面版的入口在行菜单里：「抓包日志」）。
+        // 行菜单是抓包页的快捷入口：先选好环境，再切到顶层「抓包」页。
         .child(ui::btn_subtle("抓包日志", move || {
             ctx.capture_env.set(Some(name.get()));
             ctx.drawer.set(false);
+            ctx.page.set(2);
         }))
         .child(view().flex_1())
         .child(ui::btn_subtle("编辑配置", move || {

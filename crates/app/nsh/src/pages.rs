@@ -9,6 +9,7 @@ mod certificate;
 mod dialogs;
 mod environment;
 mod environment_editor;
+mod frame;
 mod proxies;
 mod rules;
 
@@ -19,3 +20,5 @@ pub use certificate::cert_page;
 pub use dialogs::{confirm_dialog, settings_dialog};
 pub use environment::{drawer, env_page};
 pub use environment_editor::env_editor;
+pub use proxies::proxy_editor;
+pub use rules::rule_editor;

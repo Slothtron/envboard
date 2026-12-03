@@ -25,21 +25,11 @@ pub(super) fn proxies_page(ctx: Ctx) -> impl IntoElement {
         actions::refresh_proxies(ctx);
     }
 
-    view()
-        .flex_col()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .child(proxies_toolbar(ctx, search))
-        .child(
-            view()
-                .flex_1()
-                .w_full()
-                .overflow_hidden()
-                .bg(t::layer)
-                .child(proxies_body(ctx, search)),
-        )
-        .child(proxy_editor(ctx))
+    // 根容器与内容窗格由 `frame` 统一定义；编辑器模态由 shell 的 modal_host 挂载。
+    super::frame::page_frame(
+        vec![proxies_toolbar(ctx, search).into_element()],
+        vec![proxies_body(ctx, search).into_element()],
+    )
 }
 
 fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
@@ -160,7 +150,7 @@ fn proxy_row(ctx: Ctx, item: crate::model::catalog::ProxyItem) -> impl IntoEleme
         ))
 }
 
-fn proxy_editor(ctx: Ctx) -> AnyElement {
+pub fn proxy_editor(ctx: Ctx) -> AnyElement {
     when(
         move || ctx.proxy_editor.get().is_some(),
         move || {
@@ -336,9 +326,16 @@ fn proxy_editor(ctx: Ctx) -> AnyElement {
                 )
                 .into_element(),
             ];
-            ui::dialog_shell(m::DIALOG_W, title, "凭据只进不出；保存成功后草稿即丢弃")(
-                body, footer,
-            )
+            let shell = ui::dialog_shell(
+                m::DIALOG_W,
+                title.clone(),
+                "凭据只进不出；保存成功后草稿即丢弃",
+            );
+            nsh_base::dialog()
+                .label(title)
+                .animation(ModalAnimation::None)
+                .on_cancel(move || actions::close_proxy(ctx))
+                .child(shell(body, footer).into_element())
         },
     )
     .into_element()

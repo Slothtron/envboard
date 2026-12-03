@@ -50,12 +50,13 @@ fn stress_rows() -> usize {
         .unwrap_or(0)
 }
 
-/// `NG_PAGE=env|rules|cert|capture`；`rules` 是环境页的「规则」子页签，
-/// `capture` 是抓包子页（M5）。`NG_CAPTURE=1` 等价于 `NG_PAGE=capture`
-/// （抓包基线自己一个开关，不必和页面开关叠着记）。
+/// `NG_PAGE=env|rules|cert|capture`；`rules` / `proxies` 是环境页的子页签，
+/// `capture` 是正式的第三个顶层页（治理批次 2，不再是环境页的二选一）。
+/// `NG_CAPTURE=1` 等价于 `NG_PAGE=capture`（抓包基线自己一个开关）。
 fn page_from_env() -> usize {
     match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
         "cert" => 1,
+        "capture" => 2,
         _ => 0,
     }
 }
@@ -208,6 +209,7 @@ pub fn App() -> impl IntoElement {
     });
 
     let cx = Ctx {
+        page,
         envs,
         feedback,
         toast,
@@ -337,12 +339,12 @@ pub fn App() -> impl IntoElement {
                         .relative()
                         .overflow_hidden()
                         .child(when(
-                            move || page.get() == 0 && capture_env.get().is_none(),
+                            move || page.get() == 0,
                             move || pages::env_page(cx, filter, section, search),
                         ))
-                        // 抓包子页占的是环境页的位置（它是环境的下钻，不是第四个顶层页）。
+                        // 抓包是第三个顶层页：`capture_env` 只选「看哪个环境」，不再决定显隐。
                         .child(when(
-                            move || page.get() == 0 && capture_env.get().is_some(),
+                            move || page.get() == 2,
                             move || pages::capture::page(cx),
                         ))
                         .child(when(move || page.get() == 1, move || pages::cert_page(cx)))
@@ -357,21 +359,43 @@ pub fn App() -> impl IntoElement {
                         )),
                 )
                 .child(status_bar(cx, page))
-                // 两个模态：平台原生的模态层（焦点隔离、Esc 走 `on_cancel`），
-                // 遮罩与卡片由 `ui::dialog_shell` 画。挂在最外层，遮罩才盖得住状态条。
-                .child(when(
-                    move || cx.settings.get(),
-                    move || pages::settings_dialog(cx),
-                ))
-                .child(when(
-                    move || cx.confirm.get().is_some(),
-                    move || pages::confirm_dialog(cx),
-                ))
-                .child(when(
-                    move || cx.env_editor.get().is_some(),
-                    move || pages::env_editor(cx),
-                ))
+                // 五个模态走同一个挂载点；返回的是兄弟节点，不套 wrapper，
+                // 遮罩才盖得住状态条（见 `modal_host`）。
+                .children(modal_host(cx))
         })
+}
+
+/// 模态唯一挂载点（治理批次 2）：设置、确认、三个编辑器全是平台原生 dialog
+/// （焦点隔离、Esc 走各自的 `on_cancel`），外观由 `ui::dialog_shell` 画。
+/// 五个 `when` 必须挂在根容器的最后一层，遮罩才盖得住状态条。
+fn modal_host(cx: Ctx) -> Vec<AnyElement> {
+    vec![
+        when(
+            move || cx.settings.get(),
+            move || pages::settings_dialog(cx),
+        )
+        .into_element(),
+        when(
+            move || cx.confirm.get().is_some(),
+            move || pages::confirm_dialog(cx),
+        )
+        .into_element(),
+        when(
+            move || cx.env_editor.get().is_some(),
+            move || pages::env_editor(cx),
+        )
+        .into_element(),
+        when(
+            move || cx.rule_editor.get().is_some(),
+            move || pages::rule_editor(cx),
+        )
+        .into_element(),
+        when(
+            move || cx.proxy_editor.get().is_some(),
+            move || pages::proxy_editor(cx),
+        )
+        .into_element(),
+    ]
 }
 
 /// 环境快照的「活体」循环（B1，EB-DESIGN-006 §6.1）。
@@ -532,6 +556,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
 // ---- 顶栏（主导航） ------------------------------------------------------
 
 fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
+    let capture_env = cx.capture_env;
     view()
         .h(px(52.0))
         .w_full()
@@ -545,6 +570,18 @@ fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
             "环境",
             move || page.get() == 0,
             move || page.set(0),
+        ))
+        .child(ui::spacer(2.0))
+        .child(ui::nav_tab(
+            "抓包",
+            move || page.get() == 2,
+            move || {
+                // 顶层页签只负责「看哪个环境」的缺省值；选谁仍由 capture_env 决定。
+                if capture_env.get().is_none() {
+                    capture_env.set(cx.envs.get().first().map(|env| env.name.clone()));
+                }
+                page.set(2);
+            },
         ))
         .child(ui::spacer(2.0))
         .child(ui::nav_tab(

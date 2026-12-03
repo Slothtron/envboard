@@ -301,42 +301,38 @@ pub fn page(ctx: Ctx) -> impl IntoElement {
         });
     }
 
-    view()
-        .flex_col()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .bg(t::page)
-        // B1：抓包循环也挂在受可见性门控的子树里（非 fixture 口径才挂）。
-        // 隐藏即卸载 → `spawn` 取消 → 定时器被取回，隐藏态零唤醒。
-        .child(when(
-            move || !synthetic && crate::live::visible(),
-            move || capture_sync(cap_info),
-        ))
-        .child(toolbar(cap_info))
-        .child(when(
-            move || cap_info.meta.get().error.is_some(),
-            move || {
-                ui::error_bar(
-                    "抓包数据读取失败",
-                    cap_info.meta.get().error.unwrap_or_default(),
-                    move || cap_info.meta.update(|meta| meta.error = None),
-                )
-            },
-        ))
-        .child(
-            view()
-                .flex_1()
-                .w_full()
-                .relative()
-                .overflow_hidden()
-                .bg(t::layer)
-                .child(list(cap_info))
-                .child(when(
-                    move || cap_info.detail.get().is_some(),
-                    move || detail_panel(cap_info),
-                )),
-        )
+    // 根容器与内容窗格走统一骨架；抓包详情是绝对定位浮层，所以内容窗格要 `relative`。
+    super::frame::page_frame_relative(
+        vec![
+            // B1：抓包循环也挂在受可见性门控的子树里（非 fixture 口径才挂）。
+            // 隐藏即卸载 → `spawn` 取消 → 定时器被取回，隐藏态零唤醒。
+            when(
+                move || !synthetic && crate::live::visible(),
+                move || capture_sync(cap_info),
+            )
+            .into_element(),
+            toolbar(cap_info).into_element(),
+            when(
+                move || cap_info.meta.get().error.is_some(),
+                move || {
+                    ui::error_bar(
+                        "抓包数据读取失败",
+                        cap_info.meta.get().error.unwrap_or_default(),
+                        move || cap_info.meta.update(|meta| meta.error = None),
+                    )
+                },
+            )
+            .into_element(),
+        ],
+        vec![
+            list(cap_info).into_element(),
+            when(
+                move || cap_info.detail.get().is_some(),
+                move || detail_panel(cap_info),
+            )
+            .into_element(),
+        ],
+    )
 }
 
 /// 抓包的「活体」循环（B1，EB-DESIGN-006 §6.1）。
@@ -480,7 +476,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         .border_color(t::divider)
         .bg(t::page)
         .child(ui::btn_text("← 环境", t::ink_secondary, move || {
-            cap.ctx.capture_env.set(None)
+            cap.ctx.page.set(0)
         }))
         .child(ui::spacer(10.0))
         .child(

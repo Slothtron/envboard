@@ -30,6 +30,8 @@ use crate::service;
 /// 可以随点随传，不需要 `Rc<RefCell<..>>` 那一套。
 #[derive(Clone, Copy)]
 pub struct Ctx {
+    /// 顶层页签（0 环境 / 1 证书 / 2 抓包）。抓包是正式页面，不再是环境页的二选一。
+    pub page: Signal<usize>,
     pub envs: Signal<Vec<Env>>,
     /// 四通道反馈：标题与完整错误信封存在各自槽里，不共用「有错」布尔值。
     pub feedback: Signal<Feedback>,
