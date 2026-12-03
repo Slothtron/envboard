@@ -154,8 +154,8 @@ jobs:
             '        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {'
             '            uint owner;'
             '            GetWindowThreadProcessId(hWnd, out owner);'
-            '            // CI runner 没有交互桌面，IsWindowVisible 不可靠：只认窗口存在。'
-            '            // NSH 0.7+ 窗口模型 v2 下 app host 与可见窗口都是 NshWindow。'
+            '            // CI runner has no interactive desktop; IsWindowVisible is unreliable.'
+            '            // NSH 0.7+ window model v2: both the app host and the visible window are NshWindow.'
             '            if (owner != processId) return true;'
             '            var title = new StringBuilder(256);'
             '            GetWindowText(hWnd, title, title.Capacity);'
@@ -199,7 +199,11 @@ jobs:
                 throw "envboard exited before smoke checks completed (exit code $($process.ExitCode))."
               }
               $window = [EnvboardSmokeWindow]::Find([uint32] $process.Id)
-              $hostReady = (Test-Path -LiteralPath $stderrLog -PathType Leaf) -and [bool] (Select-String -LiteralPath $stderrLog -Encoding UTF8 -SimpleMatch "宿主已就绪" -Quiet -ErrorAction SilentlyContinue)
+              # Build the readiness marker from code points: Windows PowerShell 5.1
+              # decodes this UTF-8 workflow file as ANSI, so a literal CJK string
+              # would be mangled and never match the UTF-8 stderr log.
+              $readyMarker = -join ([char]0x5BBF, [char]0x4E3B, [char]0x5DF2, [char]0x5C31, [char]0x7EEA)
+              $hostReady = (Test-Path -LiteralPath $stderrLog -PathType Leaf) -and [bool] (Select-String -LiteralPath $stderrLog -Encoding UTF8 -SimpleMatch $readyMarker -Quiet -ErrorAction SilentlyContinue)
               $dbReady = Test-SqliteHeader $db
               $last = "window=$($window -ne [IntPtr]::Zero) hostReady=$hostReady dbReady=$dbReady"
               if ($window -ne [IntPtr]::Zero -and $hostReady -and $dbReady) {
@@ -263,7 +267,7 @@ jobs:
             }
           }
 
-          # 清掉宿主可能带入的测试开关，再故意只留 NG_GOLDEN=1。
+          # Drop any inherited NG_* knobs, then deliberately set only NG_GOLDEN=1.
           [Environment]::GetEnvironmentVariables("Process").Keys |
             Where-Object { $_ -like "NG_*" } |
             ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
@@ -271,12 +275,12 @@ jobs:
           $env:RUST_LOG = "info"
 
           try {
-            # 1) 裸 exe：ENVBOARD_STATE_DIR 必须把整套状态带离 %LOCALAPPDATA%。
+            # 1) Standalone exe: ENVBOARD_STATE_DIR must move state out of %LOCALAPPDATA%.
             $standaloneDir = Join-Path $root "standalone-state"
             $env:ENVBOARD_STATE_DIR = $standaloneDir
             Invoke-Smoke (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.exe") $standaloneDir "standalone"
 
-            # 2) 便携包：解压后不设 ENVBOARD_STATE_DIR，数据必须落在 exe 旁。
+            # 2) Portable zip: no ENVBOARD_STATE_DIR; state must land next to the exe.
             $portableDir = Join-Path $root "portable"
             Expand-Archive -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard-portable.zip") -DestinationPath $portableDir
             $portableExe = Join-Path $portableDir "envboard.exe"
