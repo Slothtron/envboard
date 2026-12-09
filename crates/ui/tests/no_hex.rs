@@ -4,13 +4,30 @@
 //! 不管它被谁用。颜色只有两个合法来源：主题 JSON 的键，或 `AdaptiveColor::TRANSPARENT`。
 //! 这条测试不启用正则依赖：八个字符的滑窗就够，也不必和 regex 的方言对齐。
 
-const SOURCES: [(&str, &str); 5] = [
-    ("font.rs", include_str!("../src/font.rs")),
-    ("forms.rs", include_str!("../src/forms.rs")),
-    ("metrics.rs", include_str!("../src/metrics.rs")),
-    ("primitives.rs", include_str!("../src/primitives.rs")),
-    ("tokens.rs", include_str!("../src/tokens.rs")),
-];
+/// P2 才建的文件：存在即纳入扫描，缺失不报错。
+fn optional_source(name: &'static str) -> Option<(&'static str, &'static str)> {
+    let path = format!("{}/src/{name}", env!("CARGO_MANIFEST_DIR"));
+    match std::fs::read_to_string(path) {
+        Ok(src) => Some((name, Box::leak(src.into_boxed_str()))),
+        Err(_) => None,
+    }
+}
+
+fn sources() -> Vec<(&'static str, &'static str)> {
+    let mut out = vec![
+        ("font.rs", include_str!("../src/font.rs")),
+        ("forms.rs", include_str!("../src/forms.rs")),
+        ("metrics.rs", include_str!("../src/metrics.rs")),
+        ("primitives.rs", include_str!("../src/primitives.rs")),
+        ("tokens.rs", include_str!("../src/tokens.rs")),
+    ];
+    out.extend(
+        [optional_source("atoms.rs"), optional_source("overlays.rs")]
+            .into_iter()
+            .flatten(),
+    );
+    out
+}
 
 /// 找出 `"#` 后紧跟 3/6 位十六进制的字符串字面量。
 fn hex_literals(src: &str) -> Vec<String> {
@@ -42,7 +59,7 @@ fn hex_literals(src: &str) -> Vec<String> {
 #[test]
 fn no_colour_literals_in_sources() {
     let mut violations = Vec::new();
-    for (name, src) in SOURCES {
+    for (name, src) in sources() {
         for lit in hex_literals(src) {
             violations.push(format!("{name}: {lit}"));
         }
@@ -60,5 +77,5 @@ fn scanner_actually_catches_a_literal() {
     assert_eq!(hex_literals(r##"bg("#9d2933")"##), vec!["#9d2933"]);
     assert_eq!(hex_literals(r##"border("#fff")"##), vec!["#fff"]);
     assert!(hex_literals(r#"text("env #1 bad")"#).is_empty());
-    assert!(hex_literals(r#"t::accent()"#).is_empty());
+    assert!(hex_literals(r#"t::brand()"#).is_empty());
 }

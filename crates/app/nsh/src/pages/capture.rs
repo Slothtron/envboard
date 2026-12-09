@@ -536,7 +536,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         }))
         .child(ui::spacer(6.0))
         // 导出对齐桌面工具条：只出 HAR（JSONL 是后端能力，页面不摆两个按钮）。
-        .child(ui::btn_text("导出 HAR", t::accent_ink, move || {
+        .child(ui::btn_text("导出 HAR", t::brand_ink, move || {
             actions::export_har(cap.ctx, cap.name.get_untracked())
         }))
 }
@@ -676,7 +676,7 @@ fn head_button(cap: Cap, column: Column, width: f32) -> impl IntoElement {
                 .font_family(f::FONT_TEXT)
                 .text_color(move || {
                     if open() || active() {
-                        t::accent_ink()
+                        t::brand_ink()
                     } else {
                         t::ink_tertiary()
                     }
@@ -1218,7 +1218,7 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
             .border_b_1()
             .border_color(move || {
                 if cap.tab.get() == index {
-                    t::accent()
+                    t::brand()
                 } else {
                     t::divider()
                 }
@@ -1230,7 +1230,7 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
                     .font_family(f::FONT_TEXT)
                     .text_color(move || {
                         if cap.tab.get() == index {
-                            t::accent_ink()
+                            t::brand_ink()
                         } else {
                             t::ink_secondary()
                         }
@@ -1483,7 +1483,7 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
     if copyable {
         head = head.child(ui::spacer(6.0)).child(ui::btn_text(
             copy_label,
-            t::accent_ink,
+            t::brand_ink,
             // 点下去那一刻**从详情里现取**当前视图的文本：闭包得是 `Copy`
             // （按钮按帧求值），而字符串不是。取到的 `Arc<str>` 在复制那一刻才
             // 摊平成 `String`（S4：之前每次取都是整段克隆）。
@@ -1544,7 +1544,7 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
                                 crate::model::capture::format_bytes(rest as u64)
                             ))
                         },
-                        t::accent_ink,
+                        t::brand_ink,
                         move || {
                             cap.detail.update(|slot| {
                                 if let Some(view) = slot.as_mut() {

@@ -282,7 +282,7 @@ where
                 view()
                     .w(px(m::BAR_W))
                     .h(px(m::ROW_H))
-                    .bg(move || if is_sel() { t::accent() } else { t::layer() }),
+                    .bg(move || if is_sel() { t::brand() } else { t::layer() }),
             )
             .children(cells)
             .into_element()
@@ -326,7 +326,7 @@ where
         .border_1()
         .border_color(move || {
             if is_sel() {
-                t::accent()
+                t::brand()
             } else {
                 t::control_stroke()
             }
@@ -346,7 +346,7 @@ where
                 .font_family(f::FONT_TEXT)
                 .text_color(move || {
                     if is_sel() {
-                        t::accent_ink()
+                        t::brand_ink()
                     } else {
                         t::ink_secondary()
                     }
@@ -359,7 +359,7 @@ where
                 .font_family(f::FONT_MONO)
                 .text_color(move || {
                     if is_sel() {
-                        t::accent_ink()
+                        t::brand_ink()
                     } else {
                         t::ink_tertiary()
                     }
@@ -384,7 +384,7 @@ where
         .border_1()
         .border_color(move || {
             if is_sel() {
-                t::accent()
+                t::brand()
             } else {
                 t::control_stroke()
             }
@@ -404,7 +404,7 @@ where
                 .font_family(f::FONT_TEXT)
                 .text_color(move || {
                     if is_sel() {
-                        t::accent_ink()
+                        t::brand_ink()
                     } else {
                         t::ink_secondary()
                     }
@@ -440,7 +440,7 @@ where
         .child(vspacer(6.0))
         .child(view().w(px(20.0)).h(px(2.0)).bg(
             move || {
-                if is_sel() { t::accent() } else { t::page() }
+                if is_sel() { t::brand() } else { t::page() }
             },
         ))
 }

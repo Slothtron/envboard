@@ -1,4 +1,4 @@
-//! 设计系统的颜色层：25 个具名角色，全部在绘制时从 `themes/default.json`
+//! 设计系统的颜色层：33 个具名角色，全部在绘制时从 `themes/default.json`
 //! 解析（`theme().color(name)`），所以切换浅/深只是重解名字，没有一处重绘代码。
 //!
 //! 本文件里**没有** hex：值是数据，名字是代码。名字与 JSON 键的对账由
@@ -12,37 +12,48 @@ use nsh_base::theme;
 use nsh_core::element::AdaptiveColor;
 
 /// 角色名，唯一一处字符串真值；`ROLES` 与取色函数都引用它。
+///
+/// 自有语义键一律 `eb-` 前缀；shadcn 组件键（`background` / `accent` …）
+/// 由原生组件按字段名直读，不进这张表。
 pub mod role {
-    pub const PAGE: &str = "page";
-    pub const LAYER: &str = "layer";
-    pub const CARD_LAYER: &str = "card-layer";
-    pub const CONTROL_FILL: &str = "control-fill";
-    pub const SUBTLE_HOVER: &str = "subtle-hover";
-    pub const SUBTLE_PRESSED: &str = "subtle-pressed";
-    pub const SELECTION: &str = "selection";
-    pub const DIVIDER: &str = "divider";
-    pub const CONTROL_STROKE: &str = "control-stroke";
-    pub const CONTROL_STROKE_STRONG: &str = "control-stroke-strong";
-    pub const CARD_STROKE: &str = "card-stroke";
-    pub const TEXT_PRIMARY: &str = "text-primary";
-    pub const TEXT_SECONDARY: &str = "text-secondary";
-    pub const TEXT_TERTIARY: &str = "text-tertiary";
-    pub const TEXT_DISABLED: &str = "text-disabled";
-    pub const ACCENT: &str = "accent";
-    pub const ACCENT_HOVER: &str = "accent-hover";
-    pub const ACCENT_INK: &str = "accent-ink";
-    pub const ON_ACCENT: &str = "on-accent";
-    pub const SUCCESS: &str = "success";
-    pub const CAUTION: &str = "caution";
-    pub const CAUTION_DOT: &str = "caution-dot";
-    pub const CRITICAL: &str = "critical";
-    pub const CRITICAL_HOVER: &str = "critical-hover";
+    pub const PAGE: &str = "eb-page";
+    pub const LAYER: &str = "eb-layer";
+    pub const CARD_LAYER: &str = "eb-card-layer";
+    pub const CONTROL_FILL: &str = "eb-control-fill";
+    pub const SUBTLE_HOVER: &str = "eb-subtle-hover";
+    pub const SUBTLE_PRESSED: &str = "eb-subtle-pressed";
+    pub const SELECTION: &str = "eb-selection";
+    pub const DIVIDER: &str = "eb-divider";
+    pub const CONTROL_STROKE: &str = "eb-control-stroke";
+    pub const CONTROL_STROKE_STRONG: &str = "eb-control-stroke-strong";
+    pub const CARD_STROKE: &str = "eb-card-stroke";
+    pub const TEXT_PRIMARY: &str = "eb-text-primary";
+    pub const TEXT_SECONDARY: &str = "eb-text-secondary";
+    pub const TEXT_TERTIARY: &str = "eb-text-tertiary";
+    pub const TEXT_DISABLED: &str = "eb-text-disabled";
+    pub const BRAND: &str = "eb-brand";
+    pub const BRAND_HOVER: &str = "eb-brand-hover";
+    pub const BRAND_INK: &str = "eb-brand-ink";
+    pub const ON_BRAND: &str = "eb-on-brand";
+    pub const SUCCESS: &str = "eb-success";
+    pub const CAUTION: &str = "eb-caution";
+    pub const CAUTION_DOT: &str = "eb-caution-dot";
+    pub const CRITICAL: &str = "eb-critical";
+    pub const CRITICAL_HOVER: &str = "eb-critical-hover";
     /// 模态遮罩：只有对话框用它，页面与抽屉不许拿它当底色。
-    pub const SCRIM: &str = "scrim";
+    pub const SCRIM: &str = "eb-scrim";
+    pub const ELEVATED: &str = "eb-elevated";
+    pub const BRAND_WEAK: &str = "eb-brand-weak";
+    pub const BORDER_SECONDARY: &str = "eb-border-secondary";
+    pub const TEXT_PLACEHOLDER: &str = "eb-text-placeholder";
+    pub const SHADOW_TINT: &str = "eb-shadow-tint";
+    pub const SUCCESS_WEAK: &str = "eb-success-weak";
+    pub const CAUTION_WEAK: &str = "eb-caution-weak";
+    pub const CRITICAL_WEAK: &str = "eb-critical-weak";
 }
 
-/// 全部语义角色（25）。测试用它核对 JSON 的 light/dark 两套键。
-pub const ROLES: [&str; 25] = [
+/// 全部语义角色（33）。测试用它核对 JSON 的 light/dark 两套键。
+pub const ROLES: [&str; 33] = [
     role::PAGE,
     role::LAYER,
     role::CARD_LAYER,
@@ -58,16 +69,24 @@ pub const ROLES: [&str; 25] = [
     role::TEXT_SECONDARY,
     role::TEXT_TERTIARY,
     role::TEXT_DISABLED,
-    role::ACCENT,
-    role::ACCENT_HOVER,
-    role::ACCENT_INK,
-    role::ON_ACCENT,
+    role::BRAND,
+    role::BRAND_HOVER,
+    role::BRAND_INK,
+    role::ON_BRAND,
     role::SUCCESS,
     role::CAUTION,
     role::CAUTION_DOT,
     role::CRITICAL,
     role::CRITICAL_HOVER,
     role::SCRIM,
+    role::ELEVATED,
+    role::BRAND_WEAK,
+    role::BORDER_SECONDARY,
+    role::TEXT_PLACEHOLDER,
+    role::SHADOW_TINT,
+    role::SUCCESS_WEAK,
+    role::CAUTION_WEAK,
+    role::CRITICAL_WEAK,
 ];
 
 fn tok(name: &'static str) -> AdaptiveColor {
@@ -147,23 +166,25 @@ pub fn ink_disabled() -> AdaptiveColor {
     tok(role::TEXT_DISABLED)
 }
 
-// ---- 强调与状态 ----------------------------------------------------------
+// ---- 品牌与状态 ----------------------------------------------------------
 
-pub fn accent() -> AdaptiveColor {
-    tok(role::ACCENT)
+/// 单一品牌色：青（强调与选中）。`accent` 组件键已让给 shadcn 悬停洗色，
+/// 品牌语义统一走 `brand*`。
+pub fn brand() -> AdaptiveColor {
+    tok(role::BRAND)
 }
 
-pub fn accent_hover() -> AdaptiveColor {
-    tok(role::ACCENT_HOVER)
+pub fn brand_hover() -> AdaptiveColor {
+    tok(role::BRAND_HOVER)
 }
 
-/// 强调色**当文字**时用它：靛蓝在缟上 7.16:1，靛青本身只有 3.92:1，只能做填充。
-pub fn accent_ink() -> AdaptiveColor {
-    tok(role::ACCENT_INK)
+/// 品牌色**当文字**时用它：靛蓝在缟上 7.16:1，靛青本身只有 3.92:1，只能做填充。
+pub fn brand_ink() -> AdaptiveColor {
+    tok(role::BRAND_INK)
 }
 
-pub fn on_accent() -> AdaptiveColor {
-    tok(role::ON_ACCENT)
+pub fn on_brand() -> AdaptiveColor {
+    tok(role::ON_BRAND)
 }
 
 pub fn success() -> AdaptiveColor {
@@ -192,4 +213,46 @@ pub fn critical_hover() -> AdaptiveColor {
 /// 抽屉按 R-5 明确**不加遮罩**，所以这个角色不许被拿去当页面底色。
 pub fn scrim() -> AdaptiveColor {
     tok(role::SCRIM)
+}
+
+// ---- 派生弱档与浮层 ------------------------------------------------------
+
+/// 浮层专用不透明面：Popover / Menu / Tooltip 等压在卡片之上的一层。
+pub fn elevated() -> AdaptiveColor {
+    tok(role::ELEVATED)
+}
+
+/// 品牌色 12% 淡底：Tag / Segmented 选中。
+pub fn brand_weak() -> AdaptiveColor {
+    tok(role::BRAND_WEAK)
+}
+
+/// 卡片 / 表格弱描边。
+pub fn border_secondary() -> AdaptiveColor {
+    tok(role::BORDER_SECONDARY)
+}
+
+/// 输入框占位符。
+pub fn text_placeholder() -> AdaptiveColor {
+    tok(role::TEXT_PLACEHOLDER)
+}
+
+/// 阴影颜色，配 `shadow_color()` 使用。
+pub fn shadow_tint() -> AdaptiveColor {
+    tok(role::SHADOW_TINT)
+}
+
+/// 成功状态弱底（Alert / Tag / Toast），不做满色背景。
+pub fn success_weak() -> AdaptiveColor {
+    tok(role::SUCCESS_WEAK)
+}
+
+/// 告警状态弱底（Alert / Tag / Toast），不做满色背景。
+pub fn caution_weak() -> AdaptiveColor {
+    tok(role::CAUTION_WEAK)
+}
+
+/// 失败状态弱底（Alert / Tag / Toast），不做满色背景。
+pub fn critical_weak() -> AdaptiveColor {
+    tok(role::CRITICAL_WEAK)
 }

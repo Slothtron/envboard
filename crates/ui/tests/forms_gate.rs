@@ -79,6 +79,16 @@ fn form_controls_keep_nsh_behavior_and_token_states() {
     assert!(FORMS.contains(".focus_visible(focus_ring)"));
     assert!(FORMS.contains(".disabled_style("));
     assert!(FORMS.contains("t::ink_disabled"));
+    // 品牌语义已迁到 `t::brand*`；`accent` 组件键只归 shadcn 悬停语义，
+    // Rust 侧不许再出现旧的 `t::accent*` 品牌调用。
+    assert!(
+        !FORMS.contains("t::accent"),
+        "旧品牌角色 `t::accent*` 应改为 `t::brand*`"
+    );
+    assert!(
+        !PRIMITIVES.contains("t::accent"),
+        "旧品牌角色 `t::accent*` 应改为 `t::brand*`"
+    );
 }
 
 #[test]

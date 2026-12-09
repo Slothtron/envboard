@@ -339,7 +339,7 @@ fn action_cell(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement
             move || health().action().to_owned(),
             move || match health() {
                 Health::Running => (t::ink_secondary)(),
-                _ => (t::accent_ink)(),
+                _ => (t::brand_ink)(),
             },
             move || {
                 actions::act(

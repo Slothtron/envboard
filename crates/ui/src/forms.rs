@@ -20,7 +20,7 @@ use crate::{font as f, metrics as m, tokens as t};
 pub(crate) fn focus_ring(style: StyleRefinement) -> StyleRefinement {
     style
         .outline(px(m::FOCUS_RING_W))
-        .outline_color(t::accent)
+        .outline_color(t::brand)
         .outline_offset(px(m::FOCUS_RING_OFFSET))
 }
 
@@ -151,7 +151,7 @@ where
         .on_change(on_change)
         .placeholder(placeholder)
         .placeholder_color(|| color(t::ink_tertiary()))
-        .caret_color(|| color(t::accent()))
+        .caret_color(|| color(t::brand()))
         .selection_color(|| color(t::selection()))
         .w_full()
         .px(px(10.0))
@@ -163,7 +163,7 @@ where
         .border_color(t::control_stroke)
         .bg(t::control_fill)
         .hover(|s| s.border_color(t::control_stroke_strong))
-        .focus(|s| s.border_color(t::accent))
+        .focus(|s| s.border_color(t::brand))
         .focus_visible(focus_ring)
         .disabled_style(|s| {
             s.bg(t::page())
@@ -258,7 +258,7 @@ where
             .border_color(t::control_stroke)
             .bg(t::control_fill)
             .hover(|s| s.border_color(t::control_stroke_strong))
-            .focus(|s| s.border_color(t::accent))
+            .focus(|s| s.border_color(t::brand))
             .focus_visible(focus_ring)
             .disabled_style(|s| s.opacity(0.55))
             .child(
@@ -293,7 +293,7 @@ where
         })
         .list_style(|s| s.max_h(px(m::SELECT_MAX_H)))
         .item_class(
-            "hover:bg-subtle-hover focus:bg-selection focus:text-accent-ink disabled:text-text-disabled",
+            "hover:bg-eb-subtle-hover focus:bg-eb-selection focus:text-eb-brand-ink disabled:text-eb-text-disabled",
         )
         .item_style(|s| {
             s.px(px(10.0))
@@ -302,7 +302,7 @@ where
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
                 .text_color(t::ink)
-                .selected(|s| s.bg(t::selection).text_color(t::accent_ink))
+                .selected(|s| s.bg(t::selection).text_color(t::brand_ink))
         })
 }
 
@@ -336,13 +336,13 @@ where
                 .bg(t::control_fill)
                 .items_center()
                 .justify_center()
-                .checked(|s| s.bg(t::accent).border_color(t::accent))
+                .checked(|s| s.bg(t::brand).border_color(t::brand))
         })
         .indicator(when(indicator_checked, || {
             text("✓")
                 .text_size(px(12.0))
                 .font_family(f::FONT_TEXT)
-                .text_color(t::on_accent)
+                .text_color(t::on_brand)
         }))
         .on_change(move |next: &bool| on_change(*next))
         .child(
@@ -379,7 +379,7 @@ where
                 .h(px(20.0))
                 .rounded_full()
                 .bg(t::control_stroke_strong)
-                .checked(|s| s.bg(t::accent))
+                .checked(|s| s.bg(t::brand))
         })
         .thumb_style(|s| {
             s.absolute()
@@ -387,7 +387,7 @@ where
                 .left(px(3.0))
                 .size(px(14.0))
                 .rounded_full()
-                .bg(t::on_accent)
+                .bg(t::on_brand)
                 .checked(|s| s.translate_x(px(14.0)))
         })
         .on_change(move |next: &bool| on_change(*next))
@@ -426,14 +426,14 @@ where
     O: Fn() + 'static,
 {
     let default_ink: fn() -> AdaptiveColor = match variant {
-        ButtonVariant::Primary | ButtonVariant::Destructive => t::on_accent,
+        ButtonVariant::Primary | ButtonVariant::Destructive => t::on_brand,
         ButtonVariant::Secondary => t::ink,
         ButtonVariant::Text => t::ink_secondary,
     };
     button_with_ink(label, variant, default_ink, disabled, on_press)
 }
 
-/// [`button`] 的墨色可覆盖版：操作列按语义取 `t::critical` / `t::accent_ink` 等角色时
+/// [`button`] 的墨色可覆盖版：操作列按语义取 `t::critical` / `t::brand_ink` 等角色时
 /// 走这里，样式仍只有一份，不另起一套 `btn_text_live`。
 pub fn button_with_ink<L, I, O>(
     label: L,
@@ -474,7 +474,7 @@ where
         .on_press(on_press);
 
     button = match variant {
-        ButtonVariant::Primary => button.bg(t::accent).hover(|s| s.bg(t::accent_hover)),
+        ButtonVariant::Primary => button.bg(t::brand).hover(|s| s.bg(t::brand_hover)),
         ButtonVariant::Secondary => button
             .border_1()
             .border_color(t::control_stroke)
