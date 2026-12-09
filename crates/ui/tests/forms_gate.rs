@@ -1,4 +1,4 @@
-//! 表单设计系统的结构守门：确保控件行为仍由 NSH 0.8.0 提供，
+//! 表单设计系统的结构守门：确保控件行为仍由 NSH 0.9.0 提供，
 //! envboard 只负责 token 化样式，且对话框正文有唯一的滚动所有者。
 
 const FORMS: &str = include_str!("../src/forms.rs");

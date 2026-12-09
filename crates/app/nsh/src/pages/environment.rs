@@ -170,7 +170,7 @@ fn table_head() -> impl IntoElement {
 
 fn instance_table(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl IntoElement {
     // 10k 行不能一次全造（G3 量过：全量铺开 1126 MB、首帧 2.2 s）。NSH 的
-    // `virtual_list` 只造视口附近的行、滚动时把一个格挪给另一行，是旧 P2
+    // `list` 只造视口附近的行、滚动时把一个格挪给另一行，是旧 P2
     // 探针 71 MB 的同一套机制。
     //
     // 过滤结果先算一次（`computed`）：否则每一格每次取值都要把 10k 条过滤、
@@ -184,7 +184,7 @@ fn instance_table(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> im
         .h_full()
         .child(table_head())
         .child(
-            nsh_core::element::virtual_list(
+            nsh_core::element::list(
                 move || rows.with(|r| r.len()),
                 move |at| env_row_at(at, rows, ctx),
             )

@@ -115,7 +115,7 @@ pub fn status_cell(tone: Tone, shape: Shape, label: &'static str, width: f32) ->
 
 /// [`status_cell`] 的随行版：语气、形状、文字都从闭包现取。
 ///
-/// 为虚拟列表（`virtual_list` 只造视口附近的行、把一个格挪给别的行）而加：
+/// 为虚拟列表（`list` 只造视口附近的行、把一个格挪给别的行）而加：
 /// 格的**结构**造一次，行换了只重跑读位置的绑定；`Tone`/`Shape` 要是常量，
 /// 被复用的格就会一直显示上一行的状态。
 pub fn status_cell_live<To, Sh>(

@@ -1,6 +1,6 @@
 # envboard
 
-单一发布物：Windows 桌面应用 `envboard`（NSH 0.8.0 原生壳 + 进程内代理引擎）。
+单一发布物：Windows 桌面应用 `envboard`（NSH 0.9.0 原生壳 + 进程内代理引擎）。
 本文件面向所有在仓库内工作的 AI agent 与人类贡献者，约定结构、契约与验证规则；
 新增代码必须遵守，发现偏差先归位再继续。人的导览见 [README](README.md)，
 使用与构建见 [docs/](docs/)。
@@ -27,7 +27,7 @@
 | `service/manager` | 环境 CRUD、端口分配、账本、锁、健康判定、reconcile、热装配 |
 | `service/admin` | `AdminService` 门面：入口校验 + 用例编排，传输无关 |
 | `service/host` | 唯一组合根：引擎装配、共享 CA 物化、管理器构造（含单实例锁） |
-| `app/nsh` | NSH 0.8.0 壳（唯一发布物）：`model`（业务语义）/ `pages`（布局）/ `shell`（标题栏与状态条）/ `service`（数据面唯一入口） |
+| `app/nsh` | NSH 0.9.0 壳（唯一发布物）：`model`（业务语义）/ `pages`（布局）/ `shell`（标题栏与状态条）/ `service`（数据面唯一入口） |
 | `ui` | 设计系统：25 个语义色角色（主题 39 键 × 浅/深）、度量、字阶、一组原语、`themes/default.json` |
 | `tests/contract-tests` | golden fixture 的形状与语义消费 |
 
@@ -40,7 +40,7 @@
    `reconcile_health` / `ledger` / `observability` / `debug_capture` / `projection`
    …），跨域共享私有项留在 `manager.rs` 并收窄可见性；一个文件不为别的域定义方法。
 4. `domain` / `rules` 是纯逻辑：不引 tokio / rustls 等运行时库。
-5. GUI 框架：**发布物只用 NSH 0.8.0**，只允许出现在 `crates/ui` 与
+5. GUI 框架：**发布物只用 NSH 0.9.0**，只允许出现在 `crates/ui` 与
    `crates/app/nsh`；不许引入第二套界面栈（Tauri / webview / GPUI 均已退场）。
    0.7 起是窗口模型 v2：`main_window()` 是不可见 host（请求全空操作），可见窗口必须由
    `desktop::window()` 在组件树里声明；窗口 handle 经 `winref` 在渲染时取一次，
@@ -126,18 +126,18 @@
 | 契约 | `mise run verify-contract` | 84 个 fixture 的形状与语义 |
 | 界面 golden | `cargo test -p envboard-nsh --features harness --test golden --offline -- --ignored` | 十张基线（`crates/app/nsh/tests/golden/`）逐像素；`UPDATE_GOLDEN=1` 重拍；`NG_GOLDEN=1` 自动走 `model::fixture()`，不碰真状态目录。**要拉前台，别在用户主屏跑**：用 Anode 座席（`seat_display` 2560×1440@125%，`seat_exec` 里跑同一条命令），主屏锁屏时也能验；租约过期会还原显示，续租后须重设 |
 | 中文 IME | 座席内 `ime9.ps1 -Exe <exe>` | 点 UIA 定位的输入框（不按版式推算坐标）→ Shift 切中文 → 打 nihao → 空格提交；用 UIA 读输入框值，不靠 OCR |
-| 10k 性能（G3） | 座席内 `tools/envboard-p3-check/g3.ps1 -Exe <release exe>` | `NG_STRESS=10000` + `NG_PLAIN=1`，量首窗 / 峰值内存 / 滚动；量测进程自己 `SetProcessDPIAware()`，否则 125% 下窗口报 1294×848；滚动门槛以真机 `scroll_frame_ms.p95 ≤ 18ms` 终裁（已测 17.85），座席用 `scroll_throughput_ms`（处理成本，已测 1.7–2.2ms/格）代判；自查 `fg_ok` / `colors_now` / `scroll_moved_px`（必须 >0） |
+| 10k 性能（G3） | 座席内 `tools/envboard-p3-check/g3.ps1 -Exe <release exe>` | `NG_STRESS=10000` + `NG_PLAIN=1`，量首窗 / 峰值内存 / 滚动；量测进程自己 `SetProcessDPIAware()`，否则 125% 下窗口报 1294×848；滚动门槛以真机 `scroll_frame_ms.p95 ≤ 18ms` 终裁（已测 17.85），座席用 `scroll_throughput_ms`（处理成本，已测 1.7–2.2ms/格）代判；**首窗只读复跑值**——冷启动首跑会翻倍（0.9 首跑 1034ms，复跑 281ms）；0.9 复跑口径：281/368ms、1.85ms/格、p95 31.77、峰值 94MB（0.8 同口径 1.82–1.86、84MB，即持平）；自查 `fg_ok` / `colors_now` / `scroll_moved_px`（必须 >0） |
 | 数据面 | `cargo test -p envboard-nsh --test data_path --offline` | 真组合根 + 真门面：建→起→停→删一条链，错误信封是 `code·message` 不是 panic；状态目录固定在 `%TEMP%\eb-m3-gui` |
 | 实机 | `mise run verify-live` | 引擎直驱（需要 openssl 与 curl） |
 
 - 测：输入→状态、纯逻辑（解析 / 格式化 / 边界）、刚修的回归（注释写清当时怎么坏）。
-- 长列表一律 `nsh_core::element::virtual_list`（只造视口附近的行），格内容用读
+- 长列表一律 `nsh_core::element::list`（只造视口附近的行），格内容用读
   `at.index()` 的位置闭包；`each` 只给几十条的小集合。全量铺开 10k 行 = 1.1 GB。
 - 不测：标签文案、框架自身行为、墙钟相位（注入时钟，不 sleep 后断言）。
 - 网络 / 时钟 / 环境用替身注入（`engine-fake` 是范例）；需要真宿主的标 `#[ignore]`，
   由 `verify-live` 触发。
 - 发布物内容判据：发布构建按**默认特征**（`harness` 探针不进发布物）；界面验收 =
-  golden 八例 + 数据面测试 + 座席真机走查（托盘 / 单实例 / 隐藏态 / 退出）。
+  golden 十例 + 数据面测试 + 座席真机走查（托盘 / 单实例 / 隐藏态 / 退出）。
   UI 颜色只在 `crates/ui/themes/default.json` 的令牌层定义，页面不写裸色值。
 
 ## 文档

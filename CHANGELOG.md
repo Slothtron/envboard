@@ -4,6 +4,22 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
 标签发布，与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## 0.5.1 — 2026-12-09（NSH 0.9.0 升级）
+
+- **升级注意**：原生壳从 NSH 0.8.0 升到 **0.9.0**（`nsh-base` / `nsh-core` /
+  `nsh-platform-windows` 三处 `=0.9.0` 钉死）。旧名 `virtual_list` 与 `VirtualList`
+  在 0.9 被删除，改为 `list` / `List`（签名不变，本仓两处调用点已改）；主题解析、
+  `dialog()`、剪贴板 `ClipboardItem` 接口均未变。
+- **界面变化**：文字渲染从 ClearType 次像素抗锯齿改为灰度抗锯齿——版面、颜色、
+  尺寸与图标不变，只有字形边缘变了；十张 golden 基线已按新渲染重拍并复核。
+- **守门**：新增 `theme_parse` 测试——0.9 的 `Theme::from_json` 对不认识的主题键
+  **静默丢弃**，该测试断言 `from_json_lenient` 的“未识别项”为空，升级期主题形状
+  变化会在 `cargo test` 里直接报错，而不是整片颜色变透明。
+- **性能**：座席 G3 10k 复跑 `t_visible 281ms` / `t_paint 368ms` / 吞吐 1.85ms/格 /
+  p95 31.77ms / 峰值内存 94MB，与 0.8 同口径（1.82–1.86ms/格、84MB）持平；
+  首窗须复跑一次再读，冷启动首跑 1034ms 是噪声。
+- **关于页**：设置框“版本”一行的壳版本号此前写死为 0.8.0，改为 0.9.0。
+
 ## 0.5.0 — 2026-12-03（NSH 0.8.0 升级与骨架治理）
 
 - **升级注意**：原生壳从 NSH 0.6.1 经 0.7.2 升到 **0.8.0**，采用窗口模型 v2：

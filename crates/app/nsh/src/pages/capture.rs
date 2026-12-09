@@ -760,7 +760,7 @@ fn list(cap: Cap) -> impl IntoElement {
             move || panel_bar(cap),
         ))
         .child(
-            nsh_core::element::virtual_list(
+            nsh_core::element::list(
                 move || cap.indexes.with(|indexes| indexes.len()),
                 move |at| row_at(at, cap),
             )

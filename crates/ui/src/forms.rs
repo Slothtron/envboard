@@ -1,6 +1,6 @@
 //! 表单与按钮的统一样式层。
 //!
-//! 行为来自 NSH 0.8.0：输入框的 `masked` / `multiline` / `max_length`、
+//! 行为来自 NSH 0.9.0：输入框的 `masked` / `multiline` / `max_length`、
 //! 按钮与选择控件的禁用态、键盘焦点和读屏语义都由基座负责；这里只定义
 //! envboard 的尺寸、颜色与状态样式。所有颜色都经 [`crate::tokens`] 取用。
 

@@ -83,7 +83,7 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
         ui::divider().into_element(),
         ui::vspacer(14.0).into_element(),
         ui::section_label("关于").into_element(),
-        ui::kv("版本", format!("{} · NSH 0.8.0", env!("CARGO_PKG_VERSION")), false)
+        ui::kv("版本", format!("{} · NSH 0.9.0", env!("CARGO_PKG_VERSION")), false)
             .into_element(),
         ui::kv("内核", core, false).into_element(),
         ui::kv(
