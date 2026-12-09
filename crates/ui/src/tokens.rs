@@ -14,7 +14,8 @@ use nsh_core::element::AdaptiveColor;
 /// 角色名，唯一一处字符串真值；`ROLES` 与取色函数都引用它。
 ///
 /// 自有语义键一律 `eb-` 前缀；shadcn 组件键（`background` / `accent` …）
-/// 由原生组件按字段名直读，不进这张表。
+/// 由原生组件按字段名直读，不进这张表。唯一例外是 `selection`：nsh-base 按
+/// 名字读它，改名会让原生选择高亮回落 primary 22%，详见 `selection()`。
 pub mod role {
     pub const PAGE: &str = "eb-page";
     pub const LAYER: &str = "eb-layer";
@@ -22,7 +23,8 @@ pub mod role {
     pub const CONTROL_FILL: &str = "eb-control-fill";
     pub const SUBTLE_HOVER: &str = "eb-subtle-hover";
     pub const SUBTLE_PRESSED: &str = "eb-subtle-pressed";
-    pub const SELECTION: &str = "eb-selection";
+    /// 唯一保留原名的自有键，理由见 `selection()`。
+    pub const SELECTION: &str = "selection";
     pub const DIVIDER: &str = "eb-divider";
     pub const CONTROL_STROKE: &str = "eb-control-stroke";
     pub const CONTROL_STROKE_STRONG: &str = "eb-control-stroke-strong";
@@ -126,6 +128,12 @@ pub fn pressed_fill() -> AdaptiveColor {
 }
 
 /// 月白 / 藏青：选中行底。
+///
+/// **唯一保留原名的自有键**，不跟其余 32 个语义键一起加 `eb-` 前缀：
+/// nsh-base 的 `Theme::selection()` 按名字读 `selection` 键
+/// （`nsh-base-0.9.0/src/theme.rs:259`，缺失回落 `primary` 22%），原生选择高亮
+/// 也直调它（`nsh-base-0.9.0/src/diff/view.rs:375`、`editor/view.rs:1198`）。
+/// 改成 `eb-selection` 会让原生选择高亮静默回落，是产品可见变化，故保留原名。
 pub fn selection() -> AdaptiveColor {
     tok(role::SELECTION)
 }

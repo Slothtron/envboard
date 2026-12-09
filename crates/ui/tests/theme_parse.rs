@@ -51,6 +51,8 @@ fn theme_json_is_read_whole_and_covers_every_role() {
         "主题里有 NSH 不认识的键（被静默丢弃）：{left_out:?}"
     );
     for role in envboard_ui::tokens::ROLES {
+        // `selection` 是唯一保留原名的自有角色（nsh-base 按名读取，理由见
+        // `tokens::selection`），但它和其余 32 个 `eb-*` 角色一样必须可取色。
         assert!(
             theme.color(role).is_some(),
             "语义角色 {role} 没有解析出颜色"

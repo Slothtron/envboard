@@ -19,8 +19,14 @@ pub const BAR_H: f32 = 48.0;
 /// 顶部页签高。
 pub const TAB_H: f32 = 40.0;
 
-/// 输入框与按钮的标准高度。
+/// 输入框与按钮的标准高度（默认档，32px 密度见 A4）。
 pub const CONTROL_H: f32 = 32.0;
+
+/// 紧凑档：行内 / 紧凑控件（文字按钮、行内开关等）。
+pub const CONTROL_H_SM: f32 = 24.0;
+
+/// 宽松档：仅弹层表单使用，不进列表行与工具条。
+pub const CONTROL_H_LG: f32 = 40.0;
 
 /// 表单标签、控件、说明之间的紧凑间距。
 pub const FIELD_GAP: f32 = 4.0;
@@ -55,11 +61,20 @@ pub const TITLE_BAR_H: f32 = 40.0;
 /// 平台标题栏右侧三个系统按钮的总宽（40 × 3）。
 pub const CAPTION_W: f32 = 40.0 * 3.0;
 
-/// 控件圆角。与主题 JSON 的 `radius` 曾是双份真值，现已只留此处。
+/// 控件圆角遗留值。圆角唯一真值已迁到主题 `cssVars.theme.radius`（6px）；
+/// 此常量是 P0 遗留，待 P1 控件改读主题半径后移除（见 EB-DESIGN-004 B3）。
 pub const RADIUS: f32 = 4.0;
 
-/// 浮层圆角（抽屉、卡片）：比控件大一档但没有胶囊感。
+/// 显式偏离白名单：Modal / Drawer 的 8px 覆盖。圆角真值是主题
+/// `cssVars.theme.radius`（6px），本常量只服务这两处显式覆盖，不得再扩散。
 pub const OVERLAY_RADIUS: f32 = 8.0;
+
+// 阴影三档映射（B4，P0 只落位、暂不接组件）：
+// - Tooltip：`shadow_xs`；
+// - Popover / Menu / Select 弹层：`shadow_sm`；
+// - Modal / Drawer / Toast：`shadow_md`。
+// 阴影颜色统一配 `shadow_color(t::shadow_tint)`；卡片 / 表格 / 列表行 / 工具条
+// 零阴影。不自定义阴影曲线（D4：只用 nsh-core 预设三档）。
 
 /// 详情抽屉宽。可拖 420–640，默认 480。
 pub const DRAWER_W: f32 = 480.0;

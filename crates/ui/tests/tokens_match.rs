@@ -100,6 +100,12 @@ const CONTROL_KEYS: [&str; 18] = [
 /// 待 P1 控件接主题 `radius` 后移除。
 const RADIUS_WHITELIST: [&str; 2] = ["RADIUS", "OVERLAY_RADIUS"];
 
+/// 唯一保留原名的自有角色：nsh-base `Theme::selection()` 按名字读 `selection`
+/// 键（`nsh-base-0.9.0/src/theme.rs:259`，缺失回落 `primary` 22%），原生选择
+/// 高亮直调它（`diff/view.rs:375`、`editor/view.rs:1198`）。改名会让原生选择
+/// 高亮静默回落，是产品可见变化；其余自有角色一律 `eb-` 前缀。
+const LEGACY_ROLES: [&str; 1] = ["selection"];
+
 fn theme() -> serde_json::Value {
     serde_json::from_str(envboard_ui::THEME_JSON).expect("主题 JSON 可解析")
 }
@@ -147,8 +153,8 @@ fn role_list_is_the_whole_set_and_has_no_duplicates() {
     for role in ROLES {
         assert!(seen.insert(role), "角色 `{role}` 出现了两次");
         assert!(
-            role.starts_with("eb-"),
-            "语义角色 `{role}` 必须带 `eb-` 前缀（shadcn 组件键不许进 ROLES）"
+            role.starts_with("eb-") || LEGACY_ROLES.contains(&role),
+            "语义角色 `{role}` 必须带 `eb-` 前缀，或列入 LEGACY_ROLES 例外（见 selection 证据）"
         );
     }
     assert_eq!(seen.len(), 33, "语义角色是 33 个，改数量前先改设计系统 §2");

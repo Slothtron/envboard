@@ -154,7 +154,7 @@ where
         .caret_color(|| color(t::brand()))
         .selection_color(|| color(t::selection()))
         .w_full()
-        .px(px(10.0))
+        .px(px(12.0))
         .text_size(px(f::CAPTION))
         .font_family(f::FONT_TEXT)
         .text_color(t::ink)
@@ -250,7 +250,7 @@ where
         view()
             .w_full()
             .h(px(m::CONTROL_H))
-            .px(px(10.0))
+            .px(px(12.0))
             .flex_row()
             .items_center()
             .rounded(px(m::RADIUS))
@@ -293,11 +293,11 @@ where
         })
         .list_style(|s| s.max_h(px(m::SELECT_MAX_H)))
         .item_class(
-            "hover:bg-eb-subtle-hover focus:bg-eb-selection focus:text-eb-brand-ink disabled:text-eb-text-disabled",
+            "hover:bg-eb-subtle-hover focus:bg-selection focus:text-eb-brand-ink disabled:text-eb-text-disabled",
         )
         .item_style(|s| {
-            s.px(px(10.0))
-                .py(px(6.0))
+            s.px(px(12.0))
+                .py(px(8.0))
                 .rounded(px(m::RADIUS))
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
@@ -451,9 +451,9 @@ where
     let disabled_ink = disabled.clone();
     let (height, horizontal): (f32, f32) = match variant {
         ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
-            (m::CONTROL_H, 14.0)
+            (m::CONTROL_H, 16.0)
         }
-        ButtonVariant::Text => (24.0, 6.0),
+        ButtonVariant::Text => (m::CONTROL_H_SM, 8.0),
     };
 
     let mut button = base_button()

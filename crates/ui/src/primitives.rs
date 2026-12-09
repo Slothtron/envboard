@@ -155,7 +155,7 @@ where
                 }),
         )
         .child(marker_live(tone, shape))
-        .child(view().w(px(6.0)))
+        .child(view().w(px(8.0)))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -319,7 +319,7 @@ where
 {
     view()
         .h(px(26.0))
-        .px(px(10.0))
+        .px(px(12.0))
         .flex_row()
         .items_center()
         .rounded(px(m::RADIUS))
@@ -352,7 +352,7 @@ where
                     }
                 }),
         )
-        .child(view().w(px(6.0)))
+        .child(view().w(px(8.0)))
         .child(
             text(move || count().to_string())
                 .text_size(px(f::CAPTION))
@@ -437,7 +437,7 @@ where
                     }
                 }),
         )
-        .child(vspacer(6.0))
+        .child(vspacer(8.0))
         .child(view().w(px(20.0)).h(px(2.0)).bg(
             move || {
                 if is_sel() { t::brand() } else { t::page() }
@@ -448,7 +448,7 @@ where
 // ---- 详情件 --------------------------------------------------------------
 
 pub fn section_label(label: &'static str) -> impl IntoElement {
-    view().pb(px(6.0)).child(
+    view().pb(px(8.0)).child(
         text(label)
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
@@ -532,14 +532,14 @@ pub fn alert(
             view()
                 .flex_1()
                 .flex_col()
-                .p(px(10.0))
+                .p(px(12.0))
                 .child(
                     text(title)
                         .text_size(px(f::CAPTION))
                         .font_family(f::FONT_TEXT)
                         .text_color(ink),
                 )
-                .child(vspacer(3.0))
+                .child(vspacer(4.0))
                 .child(
                     text(desc)
                         .text_size(px(f::CAPTION))
@@ -576,7 +576,7 @@ where
                 .flex_1()
                 .flex_row()
                 .items_center()
-                .p(px(10.0))
+                .p(px(12.0))
                 .child(
                     view()
                         .flex_1()
@@ -677,7 +677,7 @@ where
                                     .font_family(f::FONT_TEXT)
                                     .text_color(t::ink),
                             )
-                            .child(spacer(10.0))
+                            .child(spacer(12.0))
                             .child(
                                 text(note)
                                     .text_size(px(f::CAPTION))

@@ -28,7 +28,7 @@
 | `service/admin` | `AdminService` 门面：入口校验 + 用例编排，传输无关 |
 | `service/host` | 唯一组合根：引擎装配、共享 CA 物化、管理器构造（含单实例锁） |
 | `app/nsh` | NSH 0.9.0 壳（唯一发布物）：`model`（业务语义）/ `pages`（布局）/ `shell`（标题栏与状态条）/ `service`（数据面唯一入口） |
-| `ui` | 设计系统：25 个语义色角色（主题 39 键 × 浅/深）、度量、字阶、一组原语、`themes/default.json` |
+| `ui` | 设计系统：33 个语义色角色（主题 51 键 × 浅/深 = 18 组件键 + 33 语义键，其中 32 个 `eb-*`、`selection` 按 nsh-base 读取名保留）、度量、字阶、一组原语、`themes/default.json` |
 | `tests/contract-tests` | golden fixture 的形状与语义消费 |
 
 1. **引擎装配符号只许出现在 `crates/service/host`。** admin 与 nsh 只认
@@ -48,7 +48,13 @@
 5a. **骨架与组件唯一入口**：页面骨架（`page_frame`）、工具条、空态、错误条、模态壳、
     表格行、状态格等公共结构只在 `crates/ui` 定义一次，页面只组合、不重写；
     同一语义（如「刷新」）不许出现两套按钮组件。跨子页签的结构/顺序必须一致，
-    不一致视为 bug。
+    不一致视为 bug。自建原子落 `crates/ui/src/atoms.rs`，原生浮层包装落
+    `crates/ui/src/overlays.rs`（P2 落地；P0 阶段二者预留在门禁 SOURCES 白名单，
+    随文件落地纳入 `no_hex` / `tokens_match` 对账）。
+5b. **原生优先**：nsh-base / nsh-core 已有的组件一律包装，不自建；包装层只做令牌化
+    `class` / `style` 与 props 映射，**不得重写原生行为**（延迟、关闭路径、键盘、层级
+    都归 nsh）。仅当组件不存在时才自建，且只能落在 `crates/ui/src/atoms.rs`；组件存在
+    但与产品规则冲突（抽屉 R-5、对话框关闭路径）时产品规则优先，自绘或用 class 压制。
 6. `crates/ui/Cargo.toml` 不出现任何 `envboard-*` 业务依赖；`ui` 不读实例、不调门面、
    不认识“环境/规则/端口”。守门测试在 `crates/ui/tests/`（令牌对账、零 hex、依赖面）。
 7. 界面颜色只在 `crates/ui/themes/default.json` 定义，代码里经 `tokens` 的具名角色取；

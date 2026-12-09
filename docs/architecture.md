@@ -49,8 +49,9 @@ crates/
                      EngineSpec 编译与热装配
     admin            Admin 管理门面：类型化入口校验 + 用例编排，传输无关
     host             唯一组合根：引擎装配 + 共享 CA 物化 + 管理器构造（含单实例锁）
-  ui/            设计系统：25 个语义色角色（主题 39 键 × 浅/深）、度量、字阶、
-                 一组原语、themes/default.json（不依赖业务 crate，守门在 ui/tests/）
+  ui/            设计系统：33 个语义色角色（主题 51 键 × 浅/深 = 18 组件键 + 33 语义键，
+                 其中 32 个 eb-*、selection 按 nsh-base 读取名保留）、
+                 度量、字阶、一组原语、themes/default.json（不依赖业务 crate，守门在 ui/tests/）
   app/           交付形态
     nsh              NSH 0.9.0 原生壳 = 唯一入口与发布物：model（业务语义）/
                      pages（布局）/ shell（标题栏与状态条）/ service（数据面唯一入口）/

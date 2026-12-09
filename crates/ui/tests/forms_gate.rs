@@ -7,6 +7,15 @@ const PAGES: &str = include_str!("../../app/nsh/src/pages.rs");
 const RULES: &str = include_str!("../../app/nsh/src/pages/rules.rs");
 const PROXIES: &str = include_str!("../../app/nsh/src/pages/proxies.rs");
 
+/// P2 才建的文件：存在即纳入断言，缺失不报错。
+fn optional_source(name: &str) -> Option<&'static str> {
+    let path = format!("{}/src/{name}", env!("CARGO_MANIFEST_DIR"));
+    match std::fs::read_to_string(path) {
+        Ok(src) => Some(Box::leak(src.into_boxed_str())),
+        Err(_) => None,
+    }
+}
+
 #[test]
 fn button_and_search_input_have_one_definition() {
     for name in [
@@ -122,4 +131,40 @@ fn dialog_body_is_the_only_scroll_owner_and_is_height_limited() {
         !scroll_body.contains(".min_h(px(0.0))"),
         "对话框正文不能 min_h(0)，否则允许自己塌成零高"
     );
+}
+
+#[test]
+fn overlays_do_not_rewrite_native_behavior() {
+    // 原生浮层的延迟、关闭路径、键盘行为都归 NSH；包装层只做样式，
+    // 不得在 overlays.rs 里重写一套。文件 P2 才建，缺失时本条自动放行。
+    if let Some(overlays) = optional_source("overlays.rs") {
+        for forbidden in [
+            "delay",
+            "on_close",
+            "on_key",
+            "keyboard",
+            "Escape",
+            "on_esc",
+            "set_timeout",
+        ] {
+            assert!(
+                !overlays.contains(forbidden),
+                "overlays.rs 不得重写原生浮层行为：发现 `{forbidden}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn atoms_do_not_duplicate_button_styles() {
+    // 按钮的唯一样式定义在 forms；atoms.rs 自建原子时不许再藏一份按钮皮肤。
+    // 文件 P2 才建，缺失时本条自动放行。
+    if let Some(atoms) = optional_source("atoms.rs") {
+        for forbidden in ["pub fn button", "btn_primary", "btn_subtle", "btn_text"] {
+            assert!(
+                !atoms.contains(forbidden),
+                "atoms.rs 不得重复定义按钮样式：发现 `{forbidden}`"
+            );
+        }
+    }
 }
