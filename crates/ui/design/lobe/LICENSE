@@ -1,0 +1,15 @@
+LobeUI 设计规格摘要 — 取用声明
+==============================
+
+来源仓库: https://github.com/lobehub/lobe-ui
+原项目许可: MIT
+取用日期: 2026-12-09
+
+本目录只存放从 LobeUI 设计文档摘取的组件解剖、变体、档位与令牌语义对照
+摘要文本（Markdown），未拷贝其源码、CSS、TypeScript 或任何可执行资源；
+envboard 不引入 LobeUI / React / antd 运行时依赖，本目录文件也不进
+Cargo 依赖面（dep_face 不变）。
+
+MIT 许可原文以上游仓库 LICENSE 为准。本摘要的结构对照服务于 envboard
+自身的宣纸 / 夜黛主题，摘要中出现的颜色键均为 envboard 自有令牌，与
+LobeUI 色值无关。
