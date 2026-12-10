@@ -415,6 +415,9 @@ pub enum ButtonVariant {
 /// 统一按钮，包含 hover、pressed、focus-visible 与 disabled 状态。
 ///
 /// 标签、墨色、禁用态都从这里的同一份样式出；页面不再自备按钮构造。
+/// 按压 / 禁用 / 读屏角色 / selected·busy 无障碍态归 NSH 原生 `button()`；
+/// 原生没有 variant 与 size 枚举，四变体的面、描边与悬停由本层铺在原生按钮的
+/// 样式槽上（`hover:` / `active:` / `disabled:`），不另建外壳控件。
 pub fn button<L, O>(
     label: L,
     variant: ButtonVariant,
@@ -457,13 +460,16 @@ where
     };
 
     let mut button = base_button()
+        // 原生 `ButtonProps`：禁用态与读屏角色由基座持有；本族按钮均为按压动作，
+        // `selected` / `busy` 留原生默认（false），可切换触发器将来再走 `selected_style`。
         .disabled(disabled)
         .h(px(height))
         .px(px(horizontal))
         .flex_row()
         .items_center()
         .justify_center()
-        .rounded(px(m::RADIUS))
+        // 圆角唯一真值在主题 `cssVars.theme.radius`（B3），不再读 Rust 侧遗留常量。
+        .rounded(move || Length::from(nsh_base::theme().radius))
         .active(|s| s.opacity(0.86))
         .focus_visible(focus_ring)
         .disabled_style(|s| {
