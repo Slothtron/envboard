@@ -6,6 +6,7 @@
 //!
 //! 每个原语的颜色都从 `tokens` 的名字里取，没有 hex，也没有“第 3 个灰度”。
 
+use nsh_base::{tab as base_tab, tabs as base_tabs};
 use nsh_core::element::AdaptiveColor;
 use nsh_core::prelude::*;
 
@@ -413,36 +414,44 @@ where
 }
 
 /// 顶部页签：文字 + 2 pt 下划线（当前页才有）。
+///
+/// 行为（按压、键盘方向键 / Home / End、读屏 tab 角色与选中态）归 NSH 原生
+/// `tabs()` / `tab()`；下划线是原生指示器，选中态切换时按原生弹簧
+/// 280ms / 阻尼 0.85 移动，reduced-motion 直达（B1，本层不加覆盖）。
+///
+/// 页面调用面由 app/nsh 持有、本轮不改，拿不到一个共享的 `tabs()` 祖先，因此每个
+/// [`nav_tab`] 内部自带只含一个页签的 `tabs()` 列表；跨页签的 roving 分组留待页面层
+/// 改造（P3）。三档导航里本函数只承载主导航下划线，页级分段 / 面板页签不动。
 pub fn nav_tab<S, O>(label: &'static str, is_sel: S, on: O) -> impl IntoElement
 where
     S: Fn() -> bool + Copy + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
+    base_tabs()
+        .orientation(Some(nsh_core::geometry::Axis::Horizontal))
         .h(px(m::TAB_H))
         .px(px(12.0))
         .flex_col()
         .items_center()
         .justify_center()
-        .on_press(on)
+        // 2pt square 下划线：位置 / 高度走 indicator_class，颜色走指示器样式；
+        // 未选中时原生指示器自行隐藏（不再铺一条页面底色的占位条）。
+        .indicator_class("bottom-0 h-[2px]")
+        .indicator_style(|s| s.bg(t::brand))
         .child(
-            text(label)
-                .text_size(px(f::BODY))
-                .font_family(f::FONT_TEXT)
-                .text_color(move || {
-                    if is_sel() {
-                        t::ink()
-                    } else {
-                        t::ink_tertiary()
-                    }
-                }),
+            base_tab().selected(is_sel).on_press(on).child(
+                text(label)
+                    .text_size(px(f::BODY))
+                    .font_family(f::FONT_TEXT)
+                    .text_color(move || {
+                        if is_sel() {
+                            t::ink()
+                        } else {
+                            t::ink_tertiary()
+                        }
+                    }),
+            ),
         )
-        .child(vspacer(8.0))
-        .child(view().w(px(20.0)).h(px(2.0)).bg(
-            move || {
-                if is_sel() { t::brand() } else { t::page() }
-            },
-        ))
 }
 
 // ---- 详情件 --------------------------------------------------------------
@@ -506,38 +515,75 @@ pub fn kv(
         )
 }
 
-/// 3 pt 语气条 + 标题 + 说明，卡里唯一的一块颜色。
+/// Alert 一档的面：弱底 / 弱边 / 图标 / 墨。
+struct AlertFace {
+    bg: fn() -> AdaptiveColor,
+    border: fn() -> AdaptiveColor,
+    icon: &'static str,
+    ink: fn() -> AdaptiveColor,
+}
+
+/// 弱底提示（Lobe soft 面）：状态弱底 + 弱边 + 图标 + 标题 / 说明；不做满色背景（B5）。
+///
+/// 成功 / 告警 / 失败三档走 `eb-*-weak` 弱底与 `eb-border-secondary` 边；中性档保持
+/// 控制面。图标是第二编码，状态列的"色 + 形 + 文字"规则不受这里影响。
 pub fn alert(
     tone: Tone,
     title: impl IntoReactive<SharedString> + 'static,
     desc: impl IntoReactive<SharedString> + 'static,
 ) -> impl IntoElement {
-    let bar: fn() -> AdaptiveColor = match tone {
-        Tone::Neutral => t::control_stroke,
-        Tone::Success => t::success,
-        Tone::Caution => t::caution,
-        Tone::Critical => t::critical,
+    let face = match tone {
+        Tone::Neutral => AlertFace {
+            bg: t::control_fill,
+            border: t::control_stroke,
+            icon: "•",
+            ink: t::ink_secondary,
+        },
+        Tone::Success => AlertFace {
+            bg: t::success_weak,
+            border: t::border_secondary,
+            icon: "✓",
+            ink: t::success,
+        },
+        Tone::Caution => AlertFace {
+            bg: t::caution_weak,
+            border: t::border_secondary,
+            icon: "!",
+            ink: t::caution_ink,
+        },
+        Tone::Critical => AlertFace {
+            bg: t::critical_weak,
+            border: t::border_secondary,
+            icon: "✕",
+            ink: t::critical,
+        },
     };
-    let ink = tone.ink();
     view()
         .w_full()
         .flex_row()
-        .rounded(px(m::RADIUS))
+        .items_start()
+        .gap(px(8.0))
+        .p(px(12.0))
+        // 圆角唯一真值在主题 `cssVars.theme.radius`（B3）。
+        .rounded(move || Length::from(nsh_base::theme().radius))
         .border_1()
-        .border_color(t::control_stroke)
-        .bg(t::control_fill)
-        .overflow_hidden()
-        .child(view().w(px(m::BAR_W)).h_full().bg(bar))
+        .border_color(face.border)
+        .bg(face.bg)
+        .child(
+            text(face.icon)
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .text_color(face.ink),
+        )
         .child(
             view()
                 .flex_1()
                 .flex_col()
-                .p(px(12.0))
                 .child(
                     text(title)
                         .text_size(px(f::CAPTION))
                         .font_family(f::FONT_TEXT)
-                        .text_color(ink),
+                        .text_color(face.ink),
                 )
                 .child(vspacer(4.0))
                 .child(
