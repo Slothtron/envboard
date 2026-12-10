@@ -150,7 +150,7 @@ where
         .value(value)
         .on_change(on_change)
         .placeholder(placeholder)
-        .placeholder_color(|| color(t::ink_tertiary()))
+        .placeholder_color(|| color(t::text_placeholder()))
         .caret_color(|| color(t::brand()))
         .selection_color(|| color(t::selection()))
         .w_full()
@@ -158,7 +158,8 @@ where
         .text_size(px(f::CAPTION))
         .font_family(f::FONT_TEXT)
         .text_color(t::ink)
-        .rounded(px(m::RADIUS))
+        // 圆角唯一真值在主题 `cssVars.theme.radius`（B3），不再读 Rust 侧遗留常量。
+        .rounded(move || Length::from(nsh_base::theme().radius))
         .border_1()
         .border_color(t::control_stroke)
         .bg(t::control_fill)
@@ -253,7 +254,7 @@ where
             .px(px(12.0))
             .flex_row()
             .items_center()
-            .rounded(px(m::RADIUS))
+            .rounded(move || Length::from(nsh_base::theme().radius))
             .border_1()
             .border_color(t::control_stroke)
             .bg(t::control_fill)
@@ -289,7 +290,10 @@ where
                 .border_1()
                 .border_color(t::card_stroke)
                 .bg(t::layer)
-                .shadow_md()
+                // B4：Select 弹层走 `shadow_sm`，阴影色接 `shadow_tint`；
+                // 不再用自绘的 `shadow_md` 降档。
+                .shadow_sm()
+                .shadow_color(t::shadow_tint())
         })
         .list_style(|s| s.max_h(px(m::SELECT_MAX_H)))
         .item_class(
