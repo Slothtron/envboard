@@ -416,8 +416,9 @@ where
 /// 顶部页签：文字 + 2 pt 下划线（当前页才有）。
 ///
 /// 行为（按压、键盘方向键 / Home / End、读屏 tab 角色与选中态）归 NSH 原生
-/// `tabs()` / `tab()`；下划线是原生指示器，选中态切换时按原生弹簧
-/// 280ms / 阻尼 0.85 移动，reduced-motion 直达（B1，本层不加覆盖）。
+/// `tabs()` / `tab()`；下划线由本层自绘——原生 indicator 的沿轴宽度被 core
+/// 强制为跟随目标帧宽、且当前不渲染，故不使用 indicator 配置，宽度几何保持
+/// 20pt × 2pt，与旧版一致。
 ///
 /// 页面调用面由 app/nsh 持有、本轮不改，拿不到一个共享的 `tabs()` 祖先，因此每个
 /// [`nav_tab`] 内部自带只含一个页签的 `tabs()` 列表；跨页签的 roving 分组留待页面层
@@ -434,23 +435,35 @@ where
         .flex_col()
         .items_center()
         .justify_center()
-        // 2pt square 下划线：位置 / 高度走 indicator_class，颜色走指示器样式；
-        // 未选中时原生指示器自行隐藏（不再铺一条页面底色的占位条）。
-        .indicator_class("bottom-0 h-[2px]")
-        .indicator_style(|s| s.bg(t::brand))
         .child(
-            base_tab().selected(is_sel).on_press(on).child(
-                text(label)
-                    .text_size(px(f::BODY))
-                    .font_family(f::FONT_TEXT)
-                    .text_color(move || {
-                        if is_sel() {
-                            t::ink()
-                        } else {
-                            t::ink_tertiary()
-                        }
-                    }),
-            ),
+            base_tab()
+                .selected(is_sel)
+                .on_press(on)
+                .h_full()
+                .w_full()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .child(
+                    text(label)
+                        .text_size(px(f::BODY))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(move || {
+                            if is_sel() {
+                                t::ink()
+                            } else {
+                                t::ink_tertiary()
+                            }
+                        }),
+                )
+                .child(vspacer(8.0))
+                .child(
+                    view().w(px(20.0)).h(px(2.0)).bg(
+                        move || {
+                            if is_sel() { t::brand() } else { t::page() }
+                        },
+                    ),
+                ),
         )
 }
 
