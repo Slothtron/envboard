@@ -24,3 +24,15 @@ NSH 0.9.0 原生能力实测（2026-12-11 探针）。
   切换与 reduced-motion 直达。
 - 悬停过渡：AnimatedValue→样式绑定的公开写法确认后，在 ui 原语层统一接，
   不在页面散落。
+
+## P2 探针结论（2026-12-11）
+
+- **图标层**：nsh-base 没有通用命名图标元素（`icon(name)` 只在 menu_button
+  上，名字是 SF Symbols 体系）；Button 无 icon 槽，图标只能以子元素进内容。
+  落地路线是自备图标资产（ImageSrc）+ 统一的 icon 原语，属资产生产批次，
+  需先定图标集与许可，不在本轮硬上。busy 的 spinner 视觉同理待此批。
+- **发布字体**：见 `crates/ui/src/font.rs` 的 D6 探针注记（`register_font`
+  原生可用，卡在子集化与获取流水线）。
+- **抓包 JSON 着色**：详情正文经 `model::body::rendered()` 出纯字符串，
+  着色需富文本分段 API 探针 + 模型层输出分段结构体，跨 model/pages 边界，
+  单独立项；本轮不以整段变色冒充语法高亮。
