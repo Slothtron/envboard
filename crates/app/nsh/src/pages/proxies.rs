@@ -13,6 +13,11 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 use crate::actions::{self, Ctx};
 use crate::model::catalog::{ProxiesState, filtered_proxies};
 
+const COL_PROXY_NAME: f32 = 150.0;
+const COL_PROXY_ENDPOINT: f32 = 210.0;
+const COL_PROXY_AUTH: f32 = 70.0;
+const COL_PROXY_ACTION: f32 = 110.0;
+
 pub(super) fn proxies_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
     // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
@@ -81,14 +86,37 @@ fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 .w_full()
                 .h_full()
                 .children(
-                    items
-                        .into_iter()
-                        .map(|item| proxy_row(ctx, item))
+                    std::iter::once(proxies_head().into_element())
+                        .chain(
+                            items
+                                .into_iter()
+                                .map(|item| proxy_row(ctx, item).into_element()),
+                        )
                         .collect::<Vec<_>>(),
                 )
                 .into_element()
         }
     }
+}
+
+/// 与环境页、抓包页同一套表头皮（`HEAD_H` + `page` 底 + 发丝线）；
+/// 此前本页无列头，「已鉴权」列的含义要靠读行内容猜。
+fn proxies_head() -> impl IntoElement {
+    view()
+        .h(px(m::HEAD_H))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .bg(t::page)
+        .border_b_1()
+        .border_color(t::divider)
+        .px(px(16.0))
+        .gap(px(12.0))
+        .child(ui::head_cell("代理", COL_PROXY_NAME))
+        .child(ui::head_cell("地址", COL_PROXY_ENDPOINT))
+        .child(ui::head_cell("鉴权", COL_PROXY_AUTH))
+        .child(ui::head_cell_grow("引用环境"))
+        .child(ui::head_cell("操作", COL_PROXY_ACTION))
 }
 
 fn proxy_row(ctx: Ctx, item: crate::model::catalog::ProxyItem) -> impl IntoElement {
@@ -104,45 +132,65 @@ fn proxy_row(ctx: Ctx, item: crate::model::catalog::ProxyItem) -> impl IntoEleme
         .px(px(16.0))
         .border_b_1()
         .border_color(t::divider)
+        .child(ui::mono_cell(name, COL_PROXY_NAME))
         .child(
-            text(name)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink),
+            view()
+                .w(px(COL_PROXY_ENDPOINT))
+                .flex_row()
+                .items_center()
+                .pl(px(12.0))
+                .child(
+                    text(item.endpoint())
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_MONO)
+                        .text_color(t::ink_secondary),
+                ),
         )
         .child(
-            text(item.endpoint())
-                .w(px(210.0))
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink_secondary),
+            view()
+                .w(px(COL_PROXY_AUTH))
+                .flex_row()
+                .items_center()
+                .pl(px(12.0))
+                .child(
+                    text(item.auth_label())
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(t::ink_secondary),
+                ),
         )
         .child(
-            text(item.auth_label())
-                .w(px(70.0))
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_secondary),
-        )
-        .child(
-            text(item.references_label())
+            view()
                 .flex_1()
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .flex_row()
+                .items_center()
+                .pl(px(12.0))
+                .child(
+                    text(item.references_label())
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(t::ink_tertiary),
+                ),
         )
-        .child(forms::button(
-            "编辑",
-            ButtonVariant::Text,
-            move || false,
-            move || actions::open_proxy(ctx, edit_name.clone()),
-        ))
-        .child(forms::button(
-            "删除",
-            ButtonVariant::Text,
-            move || false,
-            move || actions::ask_delete_proxy(ctx, &delete_item),
-        ))
+        .child(
+            view()
+                .w(px(COL_PROXY_ACTION))
+                .flex_row()
+                .items_center()
+                .pl(px(6.0))
+                .child(forms::button(
+                    "编辑",
+                    ButtonVariant::Text,
+                    move || false,
+                    move || actions::open_proxy(ctx, edit_name.clone()),
+                ))
+                .child(forms::button(
+                    "删除",
+                    ButtonVariant::Text,
+                    move || false,
+                    move || actions::ask_delete_proxy(ctx, &delete_item),
+                )),
+        )
 }
 
 pub fn proxy_editor(ctx: Ctx) -> AnyElement {

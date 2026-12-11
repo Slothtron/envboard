@@ -113,6 +113,8 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
         }))
 }
 
+/// 页级分段（Lobe 规格 §3 三档导航之一）：与主导航的下划线分开。
+/// 此前两级同为下划线页签，层级在视觉上分不出来。
 fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
     view()
         .h(px(m::TAB_H))
@@ -123,21 +125,32 @@ fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
         .border_b_1()
         .border_color(t::divider)
         .bg(t::layer)
-        .child(ui::nav_tab(
-            "实例",
-            move || section.get() == 0,
-            move || section.set(0),
-        ))
-        .child(ui::nav_tab(
-            "规则",
-            move || section.get() == 1,
-            move || section.set(1),
-        ))
-        .child(ui::nav_tab(
-            "上游代理",
-            move || section.get() == 2,
-            move || section.set(2),
-        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(2.0))
+                .p(px(2.0))
+                .rounded(m::radius)
+                .border_1()
+                .border_color(t::control_stroke)
+                .bg(t::page)
+                .child(ui::segmented_tab(
+                    "实例",
+                    move || section.get() == 0,
+                    move || section.set(0),
+                ))
+                .child(ui::segmented_tab(
+                    "规则",
+                    move || section.get() == 1,
+                    move || section.set(1),
+                ))
+                .child(ui::segmented_tab(
+                    "上游代理",
+                    move || section.get() == 2,
+                    move || section.set(2),
+                )),
+        )
         .child(view().flex_1())
 }
 

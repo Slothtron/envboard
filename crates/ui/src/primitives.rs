@@ -280,6 +280,7 @@ where
                     s.bg(t::hover_fill)
                 }
             })
+            .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
             .on_press(on)
             .child(
                 view()
@@ -342,6 +343,7 @@ where
             }
         })
         .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
+        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
         .on_press(on)
         .child(
             text(label)
@@ -400,6 +402,46 @@ where
             }
         })
         .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
+        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
+        .on_press(on)
+        .child(
+            text(label)
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .text_color(move || {
+                    if is_sel() {
+                        t::brand_ink()
+                    } else {
+                        t::ink_secondary()
+                    }
+                }),
+        )
+}
+
+/// 页级分段胶囊（Lobe 规格 §3 Tabs 三档之一）：放进轨道容器里用。
+/// 未选透明、悬停中性洗色、按下沉色（`pressed_fill`）；选中走 `selection` 底
+/// + 品牌墨。主导航的下划线归 [`nav_tab`]，面板页签也归下划线——三档不混用。
+pub fn segmented_tab<L, S, O>(label: L, is_sel: S, on: O) -> impl IntoElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    S: Fn() -> bool + Copy + 'static,
+    O: Fn() + Copy + 'static,
+{
+    view()
+        .h(px(26.0))
+        .px(px(12.0))
+        .flex_row()
+        .items_center()
+        .rounded(m::radius)
+        .bg(move || {
+            if is_sel() {
+                t::selection()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
+        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
         .on_press(on)
         .child(
             text(label)

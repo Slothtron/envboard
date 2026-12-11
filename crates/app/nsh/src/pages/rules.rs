@@ -7,6 +7,9 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 use crate::actions::{self, Ctx};
 use crate::model::catalog::{RulesState, filtered_rules};
 
+const COL_RULE_NAME: f32 = 240.0;
+const COL_RULE_ACTION: f32 = 176.0;
+
 pub(super) fn rules_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
     // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
@@ -72,14 +75,35 @@ fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 .w_full()
                 .h_full()
                 .children(
-                    items
-                        .into_iter()
-                        .map(|item| rule_row(ctx, item))
+                    std::iter::once(rules_head().into_element())
+                        .chain(
+                            items
+                                .into_iter()
+                                .map(|item| rule_row(ctx, item).into_element()),
+                        )
                         .collect::<Vec<_>>(),
                 )
                 .into_element()
         }
     }
+}
+
+/// 与环境页、抓包页同一套表头皮（`HEAD_H` + `page` 底 + 发丝线）；
+/// 此前本页无列头，行内动作的语义要靠猜。
+fn rules_head() -> impl IntoElement {
+    view()
+        .h(px(m::HEAD_H))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .bg(t::page)
+        .border_b_1()
+        .border_color(t::divider)
+        .px(px(16.0))
+        .gap(px(12.0))
+        .child(ui::head_cell("规则集", COL_RULE_NAME))
+        .child(ui::head_cell_grow("引用环境"))
+        .child(ui::head_cell("操作", COL_RULE_ACTION))
 }
 
 fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement {
@@ -101,37 +125,45 @@ fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement
         .px(px(16.0))
         .border_b_1()
         .border_color(t::divider)
+        .child(ui::mono_cell(name.clone(), COL_RULE_NAME))
         .child(
-            text(name.clone())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink),
-        )
-        .child(
-            text(used)
+            view()
                 .flex_1()
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .flex_row()
+                .items_center()
+                .pl(px(12.0))
+                .child(
+                    text(used)
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_TEXT)
+                        .text_color(t::ink_tertiary),
+                ),
         )
-        .child(forms::button(
-            "查看",
-            ButtonVariant::Text,
-            move || false,
-            move || actions::open_rule(ctx, view_name.clone(), false),
-        ))
-        .child(forms::button(
-            "编辑",
-            ButtonVariant::Text,
-            move || false,
-            move || actions::open_rule(ctx, edit_name.clone(), true),
-        ))
-        .child(forms::button(
-            "删除",
-            ButtonVariant::Text,
-            move || false,
-            move || actions::ask_delete_rule(ctx, &delete_item),
-        ))
+        .child(
+            view()
+                .w(px(COL_RULE_ACTION))
+                .flex_row()
+                .items_center()
+                .pl(px(6.0))
+                .child(forms::button(
+                    "查看",
+                    ButtonVariant::Text,
+                    move || false,
+                    move || actions::open_rule(ctx, view_name.clone(), false),
+                ))
+                .child(forms::button(
+                    "编辑",
+                    ButtonVariant::Text,
+                    move || false,
+                    move || actions::open_rule(ctx, edit_name.clone(), true),
+                ))
+                .child(forms::button(
+                    "删除",
+                    ButtonVariant::Text,
+                    move || false,
+                    move || actions::ask_delete_rule(ctx, &delete_item),
+                )),
+        )
 }
 
 pub fn rule_editor(ctx: Ctx) -> AnyElement {
