@@ -4,7 +4,7 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
 标签发布，与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## 未发布（UI 设计改进）
+## 0.5.1 — 2026-12-11（NSH 0.9.0 升级与 UI 设计改进）
 
 - **呈现接线**：对话框卡片、环境抽屉与抓包详情面板接入 `shadow_md` 阴影
   （此前规格落位未接线，浮层只剩一条发丝线）；五处对话框进场由无动画改
@@ -28,14 +28,12 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
   为此给 `nsh-core` 开启 `svg` feature（不开启时平台画不出矢量图标）。
   字体维持现状默认（雅黑），发布字体切换另行立项。
 
-## 0.5.1 — 2026-12-09（NSH 0.9.0 升级）
-
 - **升级注意**：原生壳从 NSH 0.8.0 升到 **0.9.0**（`nsh-base` / `nsh-core` /
   `nsh-platform-windows` 三处 `=0.9.0` 钉死）。旧名 `virtual_list` 与 `VirtualList`
   在 0.9 被删除，改为 `list` / `List`（签名不变，本仓两处调用点已改）；主题解析、
   `dialog()`、剪贴板 `ClipboardItem` 接口均未变。
 - **界面变化**：文字渲染从 ClearType 次像素抗锯齿改为灰度抗锯齿——版面、颜色、
-  尺寸与图标不变，只有字形边缘变了；十张 golden 基线已按新渲染重拍并复核。
+  尺寸不变，只有字形边缘变了；十三张 golden 基线已按新渲染与本轮 UI 改动重拍并逐张复核。
 - **守门**：新增 `theme_parse` 测试——0.9 的 `Theme::from_json` 对不认识的主题键
   **静默丢弃**，该测试断言 `from_json_lenient` 的“未识别项”为空，升级期主题形状
   变化会在 `cargo test` 里直接报错，而不是整片颜色变透明。

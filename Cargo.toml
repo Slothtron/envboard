@@ -8,7 +8,7 @@
 #   ui/       设计系统：33 个语义色角色（主题 51 键 × 浅/深 = 18 组件键 + 33 语义键，
 #             其中 32 个 eb-*、selection 按 nsh-base 读取名保留）、
 #             度量、字阶、一组原语 + 主题 JSON（**不依赖任何业务 crate**，见 ADR-1）
-#   app/      交付形态：nsh（NSH 0.8.0 原生壳，唯一发布物；进程内直调门面）
+#   app/      交付形态：nsh（NSH 0.9.0 原生壳，唯一发布物；进程内直调门面）
 # 依赖方向单向：protocol/events ← engine ← manager ← admin ← host ← nsh；
 # ui 是叶子，app/nsh ← ui（ui 不许反向依赖，也不许依赖 admin/manager）。
 # tests/ 是纯测试 crate（contract-tests 消费 fixtures 的可执行契约）。
