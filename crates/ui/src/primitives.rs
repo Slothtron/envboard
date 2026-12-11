@@ -308,7 +308,8 @@ pub fn toned_divider() -> impl IntoElement {
 // 页面沿用 `primitives as ui` 的别名即可；改名不产生第二套按钮组件。
 pub use crate::forms::{
     destructive_button as btn_destructive, primary_button as btn_primary,
-    secondary_button as btn_subtle, text_button as btn_text, text_button as btn_text_live,
+    primary_button_busy as btn_primary_busy, secondary_button as btn_subtle,
+    text_button as btn_text, text_button as btn_text_live, text_button_busy as btn_text_busy,
 };
 
 /// 筛选片：标签 + 计数，选中态由它自己的闭包决定颜色。

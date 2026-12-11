@@ -467,8 +467,30 @@ where
     I: Fn() -> AdaptiveColor + Copy + 'static,
     O: Fn() + 'static,
 {
+    button_with_busy(label, variant, ink, disabled, false, on_press)
+}
+
+/// 带忙态的按钮：`busy` 归 NSH 原生 `ButtonProps`（读屏播报忙碌），忙时墨色
+/// 走禁用色；重复触发由应用层在动作入口守门拒绝（原生 busy 不吞按压）。
+/// 样式与 [`button_with_ink`] 共用一份实现，这里只是多接一根忙态信号。
+pub fn button_with_busy<L, I, B, O>(
+    label: L,
+    variant: ButtonVariant,
+    ink: I,
+    disabled: impl IntoReactive<bool>,
+    busy: B,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
     let disabled = disabled.into_reactive();
     let disabled_ink = disabled.clone();
+    let busy = busy.into_reactive();
+    let busy_ink = busy.clone();
     let (height, horizontal): (f32, f32) = match variant {
         ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
             (m::CONTROL_H, 16.0)
@@ -478,8 +500,10 @@ where
 
     let mut button = base_button()
         // 原生 `ButtonProps`：禁用态与读屏角色由基座持有；本族按钮均为按压动作，
-        // `selected` / `busy` 留原生默认（false），可切换触发器将来再走 `selected_style`。
+        // `busy` 由调用方信号驱动（见 `button_with_busy`）；`selected` 留原生
+        // 默认（false），可切换触发器将来再走 `selected_style`。
         .disabled(disabled)
+        .busy(busy)
         .h(px(height))
         .px(px(horizontal))
         .flex_row()
@@ -512,7 +536,7 @@ where
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(move || {
-                if disabled_ink.get() {
+                if disabled_ink.get() || busy_ink.get() {
                     t::ink_disabled()
                 } else {
                     ink()
@@ -553,6 +577,27 @@ where
     O: Fn() + 'static,
 {
     button_with_ink(label, ButtonVariant::Text, ink, false, on)
+}
+
+/// 文字按钮的忙态版（行尾启停）：忙时墨色变灰，重复按压由动作入口守门拒绝。
+pub fn text_button_busy<L, I, B, O>(label: L, ink: I, busy: B, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_with_busy(label, ButtonVariant::Text, ink, false, busy, on)
+}
+
+/// 主按钮的忙态版（安装证书）：活儿等系统确认框，忙态要一直亮到回执回来。
+pub fn primary_button_busy<L, B, O>(label: L, busy: B, on: O) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_with_busy(label, ButtonVariant::Primary, t::on_brand, false, busy, on)
 }
 
 #[cfg(test)]

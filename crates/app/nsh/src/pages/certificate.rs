@@ -162,7 +162,13 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
                 .items_center()
                 .child(when(
                     move || ctx.ca.get().map(|c| c.can_install()).unwrap_or(false),
-                    move || ui::btn_primary("安装证书", move || actions::install_ca(ctx)),
+                    move || {
+                        ui::btn_primary_busy(
+                            "安装证书",
+                            move || ctx.ca_busy.get(),
+                            move || actions::install_ca(ctx),
+                        )
+                    },
                 ))
                 .child(when(
                     move || !ctx.ca.get().map(|c| c.can_install()).unwrap_or(false),

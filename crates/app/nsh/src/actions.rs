@@ -35,6 +35,10 @@ pub struct Ctx {
     /// 环境页的子页签（0 实例 / 1 规则 / 2 上游代理），与 page 一起决定反馈优先级。
     pub section: Signal<usize>,
     pub envs: Signal<Vec<Env>>,
+    /// 正在启停的环境名：活儿在 worker 线程上跑，行尾按钮据此亮忙态并拒绝连点。
+    pub busy_envs: Signal<Vec<String>>,
+    /// 证书安装忙态：install_ca 的异步回执回来才摘掉（期间还要等系统警告框）。
+    pub ca_busy: Signal<bool>,
     /// 四通道反馈：标题与完整错误信封存在各自槽里，不共用「有错」布尔值。
     pub feedback: Signal<Feedback>,
     pub toast: Signal<Option<String>>,
@@ -142,11 +146,23 @@ pub fn refresh(cx: Ctx) {
     }
 }
 
+fn clear_busy_env(cx: Ctx, name: &str) {
+    cx.busy_envs.update(|busy| busy.retain(|n| n != name));
+}
+
 /// 行尾动作：在跑的停止、停着的启动、其余打开抽屉看原因（不在列表里解释故障）。
 ///
 /// `service::stop` 返回的是 oneshot：外层是“回传通道是否还在”，内层才是门面的
 /// 结果。两层都要落进错误槽，否则线程一挂，界面会静默地什么都不发生。
 pub fn act(cx: Ctx, name: String, health: Health) {
+    // 启停是真异步（活儿在普通线程上 `block_on`）：先记进忙态集合，行尾按钮
+    // 据此亮忙态、连点（或第二只手）在这里被拒绝；任何一种回执都摘掉忙态。
+    if matches!(health, Health::Running | Health::Stopped) {
+        if cx.busy_envs.get().contains(&name) {
+            return;
+        }
+        cx.busy_envs.update(|busy| busy.push(name.clone()));
+    }
     match health {
         Health::Running => {
             let name2 = name.clone();
@@ -163,6 +179,7 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, Error::internal_error("停止失败：回传通道已断开"));
                     }
                 }
+                clear_busy_env(cx, &name2);
             });
         }
         Health::Stopped => {
@@ -180,6 +197,7 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, Error::internal_error("启动失败：回传通道已断开"));
                     }
                 }
+                clear_busy_env(cx, &name2);
             });
         }
         _ => open_drawer(cx, name),
@@ -308,6 +326,10 @@ pub fn refresh_ca(cx: Ctx) {
 /// 那个框开着的时候这一次调用是**阻塞**的，页面上必须先把话说清楚，
 /// 否则看上去就是“点了没反应”——M4 验收时正是这样被误判成按钮没接上。
 pub fn install_ca(cx: Ctx) {
+    if cx.ca_busy.get() {
+        return;
+    }
+    cx.ca_busy.set(true);
     note(
         cx,
         "正在写入当前用户信任库；若弹出系统「安全警告」，请核对指纹后点「是」".to_owned(),
@@ -325,6 +347,7 @@ pub fn install_ca(cx: Ctx) {
                 fail(cx, Error::internal_error("安装失败：回传通道已断开"));
             }
         }
+        cx.ca_busy.set(false);
     });
 }
 

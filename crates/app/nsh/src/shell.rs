@@ -177,6 +177,8 @@ pub fn App() -> impl IntoElement {
         None
     });
     let drawer = signal(drawer_from_env());
+    let busy_envs = signal(Vec::<String>::new());
+    let ca_busy = signal(false);
     let feedback = signal(Feedback::default());
     let toast = signal(None::<String>);
     let ca = signal(None::<model::Ca>);
@@ -205,6 +207,8 @@ pub fn App() -> impl IntoElement {
         page,
         section,
         envs,
+        busy_envs,
+        ca_busy,
         feedback,
         toast,
         selected,

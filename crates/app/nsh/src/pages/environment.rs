@@ -341,11 +341,18 @@ fn action_cell(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement
         .flex_row()
         .items_center()
         .pl(px(6.0))
-        .child(ui::btn_text_live(
+        .child(ui::btn_text_busy(
             move || health().action().to_owned(),
             move || match health() {
                 Health::Running => (t::ink_secondary)(),
                 _ => (t::brand_ink)(),
+            },
+            move || {
+                rows.with(|r| {
+                    r.get(at.index())
+                        .map(|e| ctx.busy_envs.get().contains(&e.name))
+                        .unwrap_or(false)
+                })
             },
             move || {
                 actions::act(
