@@ -1,4 +1,4 @@
-//! 界面 golden：十张基线逐像素守着“改原语不动页面”。
+//! 界面 golden：十三张基线逐像素守着“改原语不动页面”（深色三张：env/drawer/settings/capture）。
 //!
 //! 为什么不是 `cargo test` 的常规项：它要真桌面（拉起 exe、等窗口、抓客户区）。
 //! 所以标 `#[ignore]`，由
@@ -33,17 +33,26 @@ use std::time::{Duration, Instant};
 /// `PrintWindow(PW_RENDERFULLCONTENT)` 会把它一起拍进来 —— 也就是说
 /// “遮罩有没有盖满、卡片有没有居中”这两件事从此有像素守着。
 /// M5 再补两张抓包页：列表（瘦行 + 两列筛选入口）与详情（美化态正文）。
-const CASES: [(&str, &[(&str, &str)]); 10] = [
+const CASES: [(&str, &[(&str, &str)]); 13] = [
     ("env-light", &[("NG_PAGE", "env")]),
     ("env-dark", &[("NG_PAGE", "env"), ("NG_DARK", "1")]),
     ("drawer-light", &[("NG_PAGE", "env"), ("NG_DRAWER", "1")]),
+    (
+        "drawer-dark",
+        &[("NG_PAGE", "env"), ("NG_DRAWER", "1"), ("NG_DARK", "1")],
+    ),
     ("cert-light", &[("NG_PAGE", "cert")]),
     (
         "settings-light",
         &[("NG_PAGE", "env"), ("NG_SETTINGS", "1")],
     ),
     ("confirm-light", &[("NG_PAGE", "env"), ("NG_CONFIRM", "1")]),
+    (
+        "settings-dark",
+        &[("NG_PAGE", "env"), ("NG_SETTINGS", "1"), ("NG_DARK", "1")],
+    ),
     ("capture-light", &[("NG_PAGE", "capture")]),
+    ("capture-dark", &[("NG_PAGE", "capture"), ("NG_DARK", "1")]),
     (
         "capture-detail-light",
         &[("NG_PAGE", "capture"), ("NG_CAPTURE_DETAIL", "1")],
