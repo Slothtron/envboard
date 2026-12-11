@@ -549,10 +549,13 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .child(
                     // 主题名随切随变（V-1）：标题栏报的是“现在是什么外观”，
                     // 不是启动时是什么外观。入口在顶栏的「设置」上，这条只是回显。
-                    text(move || cx.theme.get().label())
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_TEXT)
-                        .text_color(t::ink_tertiary),
+                    ui::with_hint(
+                        text(move || cx.theme.get().label())
+                            .text_size(px(f::CAPTION))
+                            .font_family(f::FONT_TEXT)
+                            .text_color(t::ink_tertiary),
+                        "外观在设置中切换",
+                    ),
                 ),
         )
         .child(ui::spacer(12.0))

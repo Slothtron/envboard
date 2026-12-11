@@ -163,8 +163,9 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
                 .child(when(
                     move || ctx.ca.get().map(|c| c.can_install()).unwrap_or(false),
                     move || {
-                        ui::btn_primary_busy(
+                        ui::btn_primary_busy_icon(
                             "安装证书",
+                            ui::IconKind::Download,
                             move || ctx.ca_busy.get(),
                             move || actions::install_ca(ctx),
                         )

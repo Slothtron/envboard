@@ -106,11 +106,17 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
             move || filter.set(3),
         ))
         .child(view().flex_1())
-        .child(ui::btn_subtle("刷新", move || actions::refresh_now(ctx)))
+        .child(ui::btn_subtle_icon(
+            "刷新",
+            ui::IconKind::Refresh,
+            move || actions::refresh_now(ctx),
+        ))
         .child(ui::spacer(6.0))
-        .child(ui::btn_primary("新建环境", move || {
-            actions::new_env(ctx)
-        }))
+        .child(ui::btn_primary_icon(
+            "新建环境",
+            ui::IconKind::Plus,
+            move || actions::new_env(ctx),
+        ))
 }
 
 /// 页级分段（Lobe 规格 §3 三档导航之一）：与主导航的下划线分开。
@@ -367,16 +373,19 @@ fn action_cell(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement
             },
         ))
         .child(ui::spacer(2.0))
-        .child(ui::btn_text("⋯", t::ink_tertiary, move || {
-            actions::open_drawer(
-                ctx,
-                rows.with(|r| {
-                    r.get(at.index())
-                        .map(|e| e.name.clone())
-                        .unwrap_or_default()
-                }),
-            )
-        }))
+        .child(ui::with_hint_on(
+            ui::btn_text("⋯", t::ink_tertiary, move || {
+                actions::open_drawer(
+                    ctx,
+                    rows.with(|r| {
+                        r.get(at.index())
+                            .map(|e| e.name.clone())
+                            .unwrap_or_default()
+                    }),
+                )
+            }),
+            "查看详情",
+        ))
         .child(ui::spacer(4.0))
 }
 
@@ -442,9 +451,10 @@ fn drawer_head(name: String, health: Health, open: Signal<bool>) -> impl IntoEle
         .child(ui::spacer(8.0))
         .child(model::status_cell_for(health, COL_STATUS))
         .child(view().flex_1())
-        .child(ui::btn_text("✕", t::ink_secondary, move || {
-            open.set(false)
-        }))
+        .child(ui::with_hint_on(
+            ui::btn_text("✕", t::ink_secondary, move || open.set(false)),
+            "关闭",
+        ))
 }
 
 fn drawer_body(e: &Env) -> impl IntoElement {
@@ -509,9 +519,11 @@ fn drawer_footer(ctx: Ctx, name: Signal<String>) -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(t::divider)
-        .child(ui::btn_primary("复制地址", move || {
-            actions::copy_proxy(ctx, command.get())
-        }))
+        .child(ui::btn_primary_icon(
+            "复制地址",
+            ui::IconKind::Copy,
+            move || actions::copy_proxy(ctx, command.get()),
+        ))
         .child(ui::spacer(8.0))
         .child(ui::btn_subtle("换个端口", move || {
             actions::reallocate_port(ctx, name.get())

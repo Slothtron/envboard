@@ -536,9 +536,12 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         }))
         .child(ui::spacer(6.0))
         // 导出对齐桌面工具条：只出 HAR（JSONL 是后端能力，页面不摆两个按钮）。
-        .child(ui::btn_text("导出 HAR", t::brand_ink, move || {
-            actions::export_har(cap.ctx, cap.name.get_untracked())
-        }))
+        .child(ui::btn_text_icon(
+            "导出 HAR",
+            t::brand_ink,
+            ui::IconKind::Download,
+            move || actions::export_har(cap.ctx, cap.name.get_untracked()),
+        ))
 }
 
 fn toggle_capture(cap: Cap, running: bool) {

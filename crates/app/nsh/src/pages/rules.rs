@@ -37,17 +37,20 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .child(ui::search_input("搜索规则集或引用环境", search))
         .child(ui::spacer(12.0))
         .child(view().flex_1())
-        .child(forms::button(
+        .child(forms::button_with_icon(
             "导入规则集",
             ButtonVariant::Primary,
+            t::on_brand,
             move || ctx.rule_editor.get().is_some_and(|editor| editor.busy),
+            false,
+            ui::IconKind::Plus,
             move || actions::import_rule(ctx),
         ))
         .child(ui::spacer(8.0))
-        .child(forms::button(
+        .child(forms::text_button_with_icon(
             "刷新",
-            ButtonVariant::Text,
-            move || false,
+            t::ink_secondary,
+            ui::IconKind::Refresh,
             move || actions::refresh_rules(ctx),
         ))
 }

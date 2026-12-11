@@ -48,17 +48,20 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         ))
         .child(ui::spacer(12.0))
         .child(view().flex_1())
-        .child(forms::button(
+        .child(forms::button_with_icon(
             "新建代理",
             ButtonVariant::Primary,
+            t::on_brand,
             move || ctx.proxy_editor.get().is_some_and(|editor| editor.busy),
+            false,
+            ui::IconKind::Plus,
             move || actions::new_proxy(ctx),
         ))
         .child(ui::spacer(8.0))
-        .child(forms::button(
+        .child(forms::text_button_with_icon(
             "刷新",
-            ButtonVariant::Text,
-            move || false,
+            t::ink_secondary,
+            ui::IconKind::Refresh,
             move || actions::refresh_proxies(ctx),
         ))
 }
