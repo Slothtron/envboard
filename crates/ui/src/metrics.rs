@@ -84,6 +84,11 @@ pub const OVERLAY_RADIUS: f32 = 8.0;
 // - Modal / Drawer / Toast：`shadow_md`。
 // 阴影颜色统一配 `shadow_color(t::shadow_tint)`；卡片 / 表格 / 列表行 / 工具条
 // 零阴影。不自定义阴影曲线（D4：只用 nsh-core 预设三档）。
+//
+// 动效选型（清单见 `crates/ui/design/motion-inventory.md`）：模态进场走原生
+// `ModalAnimation::Fade`（不用默认 `Slide`——桌面对话框不该从底下滑上来）；
+// 时长与缓动归 NSH 原生，应用层不另立时长常量，免得和原生节奏对不齐。
+// 抽屉滑入与指示器弹簧待原生 dock/sheet 迁移探针后一并接入，见清单的待办行。
 
 /// 详情抽屉宽。可拖 420–640，默认 480。
 pub const DRAWER_W: f32 = 480.0;

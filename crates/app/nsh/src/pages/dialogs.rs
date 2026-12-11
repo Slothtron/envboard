@@ -101,9 +101,9 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
 
     nsh_base::dialog()
         .label("设置")
-        // 进场不做动画：`Slide` 的淡入会让抓图（golden）拍在半透明的中间帧上；
-        // 桌面上的对话框也不该像手机 sheet 那样从底下滑上来。
-        .animation(ModalAnimation::None)
+        // 进场淡入（`Fade`）：桌面对话框不该像手机 sheet 那样从底下滑上来，
+        // 故不用默认的 `Slide`；golden 拍摄有 settle 等待，入基线的是结束帧。
+        .animation(ModalAnimation::Fade)
         .on_cancel(close)
         .child(shell(body, footer))
 }
@@ -156,7 +156,7 @@ pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
 
     nsh_base::dialog()
         .label(confirm.title.clone())
-        .animation(ModalAnimation::None)
+        .animation(ModalAnimation::Fade)
         .on_cancel(cancel)
         .child(shell(body, footer))
         .into_element()

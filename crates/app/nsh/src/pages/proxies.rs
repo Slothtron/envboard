@@ -376,7 +376,7 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
             );
             nsh_base::dialog()
                 .label(title)
-                .animation(ModalAnimation::None)
+                .animation(ModalAnimation::Fade)
                 .on_cancel(move || actions::close_proxy(ctx))
                 .child(shell(body, footer).into_element())
         },
