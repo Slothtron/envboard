@@ -25,14 +25,25 @@ NSH 0.9.0 原生能力实测（2026-12-11 探针）。
 - 悬停过渡：AnimatedValue→样式绑定的公开写法确认后，在 ui 原语层统一接，
   不在页面散落。
 
-## P2 探针结论（2026-12-11）
+## P2 落地记录（2026-12-11）
 
-- **图标层**：nsh-base 没有通用命名图标元素（`icon(name)` 只在 menu_button
-  上，名字是 SF Symbols 体系）；Button 无 icon 槽，图标只能以子元素进内容。
-  落地路线是自备图标资产（ImageSrc）+ 统一的 icon 原语，属资产生产批次，
-  需先定图标集与许可，不在本轮硬上。busy 的 spinner 视觉同理待此批。
-- **发布字体**：见 `crates/ui/src/font.rs` 的 D6 探针注记（`register_font`
-  原生可用，卡在子集化与获取流水线）。
-- **抓包 JSON 着色**：详情正文经 `model::body::rendered()` 出纯字符串，
-  着色需富文本分段 API 探针 + 模型层输出分段结构体，跨 model/pages 边界，
-  单独立项；本轮不以整段变色冒充语法高亮。
+- **图标层**：已落地。`atoms::icon` 用行内 SVG 标记 + 原生 `svg()` 元素
+  （`currentColor` 跟随文本色）；根 `Cargo.toml` 为此给 `nsh-core` 开了
+  `svg` feature（不开时只剩平台图片回退、画不出矢量——首轮 golden 实测）。
+  按钮族经 `button_with_icon` 接图标槽，alert 四档与空态已接图标。
+- **提示气泡**：已落地。`overlays::with_hint` / `with_hint_on` 分别包装
+  核心元素与组件元素共用的同一气泡样式（`shadow_xs` + `eb-elevated`）；
+  出现时机与关闭路径归原生，本层只给样式与文案。已挂到行尾「⋯」、
+  抽屉关闭键与标题栏外观回显。
+- **busy spinner**：仍待办。原生无 spinner 组件，`Progress` 的不确定态
+  需要应用层自行动画指示器宽度；按钮忙态先以禁用墨色 + 读屏播报顶着，
+  旋转动画待 AnimatedValue 绑定探针后统一接。
+- **发布字体**：本轮定调不引入新字体，保留雅黑默认。见
+  `crates/ui/src/font.rs` 的 D6 探针注记（`register_font` 原生可用，
+  卡在子集化与获取流水线，另行立项时再切）。
+- **抓包 JSON 着色**：延后。探针确认嵌套文本片段存在，但详情正文是有意
+  设计的只读多行输入框（扛几千行且可选中文字）；换文本片段要重做选区与
+  滚动语义、并跨 model/pages 边界，单独立项决定，本轮不做。
+- **抽屉滑入**：仍待办。原生 sheet/dock 的进场动画（SheetMotion）是
+  nsh-base 内部实现未公开；迁移到原生 dock 面板需评估与 R-5（无遮罩、
+  点外不关）的合规性，见上表触发条件行。
