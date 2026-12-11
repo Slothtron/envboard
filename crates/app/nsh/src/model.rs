@@ -59,15 +59,16 @@ impl Health {
         }
     }
 
-    /// 颜色语气与形状。红/橙从不单独承担语义，形状与文字必须同时在场。
+    /// 颜色语气与形状。形状只剩实心/空心两档（旧的点+条/叹号在真机上不可读，
+    /// 已删）；细分语气由 `Tone` 的色与状态文字承担，形状只区分活/停。
     pub fn tone_shape(self) -> (Tone, Shape) {
         match self {
             Health::Running => (Tone::Success, Shape::Dot),
             Health::Stopped => (Tone::Neutral, Shape::Ring),
             Health::Starting => (Tone::Neutral, Shape::Ring),
-            Health::Unhealthy => (Tone::Caution, Shape::DotBar),
-            Health::PortConflict => (Tone::Critical, Shape::DotVBar),
-            Health::Failed => (Tone::Critical, Shape::DotBang),
+            Health::Unhealthy => (Tone::Caution, Shape::Dot),
+            Health::PortConflict => (Tone::Critical, Shape::Dot),
+            Health::Failed => (Tone::Critical, Shape::Dot),
         }
     }
 

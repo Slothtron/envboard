@@ -48,8 +48,8 @@ impl ThemeChoice {
     /// 界面上那三档的名字（按钮与标题栏都用它，别处不再各写一份）。
     pub fn label(self) -> &'static str {
         match self {
-            Self::Light => "宣纸",
-            Self::Dark => "夜黛",
+            Self::Light => "浅色",
+            Self::Dark => "深色",
             Self::System => "跟随系统",
         }
     }

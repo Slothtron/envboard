@@ -31,19 +31,19 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
             .flex_row()
             .items_center()
             .child(ui::choice_live(
-                "宣纸",
+                ThemeChoice::Light.label(),
                 move || ctx.theme.get() == ThemeChoice::Light,
                 move || actions::set_theme(ctx, ThemeChoice::Light),
             ))
             .child(ui::spacer(6.0))
             .child(ui::choice_live(
-                "夜黛",
+                ThemeChoice::Dark.label(),
                 move || ctx.theme.get() == ThemeChoice::Dark,
                 move || actions::set_theme(ctx, ThemeChoice::Dark),
             ))
             .child(ui::spacer(6.0))
             .child(ui::choice_live(
-                "跟随系统",
+                ThemeChoice::System.label(),
                 move || ctx.theme.get() == ThemeChoice::System,
                 move || actions::set_theme(ctx, ThemeChoice::System),
             ))

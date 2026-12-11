@@ -19,6 +19,16 @@ pub enum IconKind {
     X,
     Info,
     AlertTriangle,
+    Settings,
+    Shield,
+    Play,
+    Square,
+    Trash,
+    Pencil,
+    MoreHorizontal,
+    ChevronDown,
+    Search,
+    Activity,
 }
 
 fn paths(kind: IconKind) -> &'static str {
@@ -51,6 +61,39 @@ fn paths(kind: IconKind) -> &'static str {
             r#"<path d="M12 9v4"/>"#,
             r#"<path d="M12 17h.01"/>"#,
         ),
+        IconKind::Settings => concat!(
+            r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>"#,
+            r#"<circle cx="12" cy="12" r="3"/>"#,
+        ),
+        IconKind::Shield => {
+            r#"<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>"#
+        }
+        IconKind::Play => r#"<path d="M6 3 20 12 6 21Z"/>"#,
+        IconKind::Square => r#"<rect x="3" y="3" width="18" height="18" rx="2"/>"#,
+        IconKind::Trash => concat!(
+            r#"<path d="M3 6h18"/>"#,
+            r#"<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>"#,
+            r#"<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>"#,
+            r#"<line x1="10" y1="11" x2="10" y2="17"/>"#,
+            r#"<line x1="14" y1="11" x2="14" y2="17"/>"#,
+        ),
+        IconKind::Pencil => concat!(
+            r#"<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.63l4.35-1.32a2 2 0 0 0 .83-.5z"/>"#,
+            r#"<path d="m15 5 4 4"/>"#,
+        ),
+        IconKind::MoreHorizontal => concat!(
+            r#"<circle cx="5" cy="12" r="1"/>"#,
+            r#"<circle cx="12" cy="12" r="1"/>"#,
+            r#"<circle cx="19" cy="12" r="1"/>"#,
+        ),
+        IconKind::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
+        IconKind::Search => concat!(
+            r#"<circle cx="11" cy="11" r="8"/>"#,
+            r#"<path d="m21 21-4.34-4.34"/>"#,
+        ),
+        IconKind::Activity => {
+            r#"<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>"#
+        }
     }
 }
 
@@ -91,6 +134,16 @@ mod tests {
             IconKind::X,
             IconKind::Info,
             IconKind::AlertTriangle,
+            IconKind::Settings,
+            IconKind::Shield,
+            IconKind::Play,
+            IconKind::Square,
+            IconKind::Trash,
+            IconKind::Pencil,
+            IconKind::MoreHorizontal,
+            IconKind::ChevronDown,
+            IconKind::Search,
+            IconKind::Activity,
         ] {
             assert!(!paths(kind).is_empty(), "{kind:?} 的路径不应为空");
             assert!(

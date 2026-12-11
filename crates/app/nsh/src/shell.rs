@@ -496,6 +496,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
             text(brand::NAME)
                 .text_size(px(f::BODY))
                 .font_family(f::FONT_DISPLAY)
+                .font_weight(f::W_SEMIBOLD)
                 .text_color(t::ink),
         )
         .child(ui::spacer(8.0))
@@ -568,7 +569,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
 fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
     let capture_env = cx.capture_env;
     view()
-        .h(px(52.0))
+        .h(px(48.0))
         .w_full()
         .px(px(16.0))
         .flex_row()
@@ -601,9 +602,12 @@ fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
         ))
         .child(view().flex_1())
         // 设置入口放顶栏而不是标题栏：标题栏整条是拖动区，放在那里的按钮会被拖拽吃掉。
-        .child(ui::btn_text("设置", t::ink_secondary, move || {
-            cx.settings.set(true)
-        }))
+        .child(ui::btn_text_icon(
+            "设置",
+            t::ink_secondary,
+            ui::IconKind::Settings,
+            move || cx.settings.set(true),
+        ))
 }
 
 // ---- 状态栏 --------------------------------------------------------------

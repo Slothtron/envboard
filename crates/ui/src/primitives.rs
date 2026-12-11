@@ -55,60 +55,19 @@ impl Tone {
     }
 }
 
-/// 状态的四态各自带一个形状，红/橙永远不单独承担语义。
+/// 状态形只剩实心/空心两档：旧版的点+横条/竖条/叹号在真机截图里不可读
+/// （不健康像减号、端口冲突像喇叭），已收敛。语义由「色 + 形 + 文字」
+/// 三者共同承担，形只区分活/停两态，细分语气交给 `Tone` 与文案。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
-    /// 实心 6 pt 点：运行中。
+    /// 实心点：运行中、不健康、端口冲突、启动失败（色与文字区分）。
     Dot,
-    /// 空心 6 pt 环：已停止。
+    /// 空心环：已停止、启动中。
     Ring,
-    /// 点 + 4 pt 横条：不健康。
-    DotBar,
-    /// 点 + 8 pt 竖条：端口冲突。
-    DotVBar,
-    /// 点 + 叹号：启动失败。
-    DotBang,
 }
 
 fn solid_of(shape: Shape) -> bool {
-    !matches!(shape, Shape::Ring)
-}
-
-/// 形状随行变的那种标记：`tone`/`shape` 是每次求值的闭包，虚拟列表把同一格
-/// 挪到另一行时只重跑这几条绑定，不重建格（见 [`status_cell_live`]）。
-fn marker_live<To, Sh>(tone: To, shape: Sh) -> impl IntoElement
-where
-    To: Fn() -> Tone + Copy + 'static,
-    Sh: Fn() -> Shape + Copy + 'static,
-{
-    view()
-        .child(when(
-            move || matches!(shape(), Shape::DotBar),
-            move || {
-                view()
-                    .w(px(10.0))
-                    .h(px(m::BAR_W))
-                    .bg(move || (tone().dot())())
-            },
-        ))
-        .child(when(
-            move || matches!(shape(), Shape::DotVBar),
-            move || {
-                view()
-                    .w(px(m::BAR_W))
-                    .h(px(9.0))
-                    .bg(move || (tone().dot())())
-            },
-        ))
-        .child(when(
-            move || matches!(shape(), Shape::DotBang),
-            move || {
-                text("!")
-                    .text_size(px(10.0))
-                    .font_family(f::FONT_TEXT)
-                    .text_color(move || (tone().dot())())
-            },
-        ))
+    matches!(shape, Shape::Dot)
 }
 
 /// 点 · 形状 · 文字，`width` 宽（列表里传列宽，抽屉头里传自然宽）。
@@ -138,9 +97,9 @@ where
         .pl(px(12.0))
         .child(
             view()
-                .w(px(6.0))
-                .h(px(6.0))
-                .rounded(px(3.0))
+                .w(px(7.0))
+                .h(px(7.0))
+                .rounded(px(3.5))
                 .border_1()
                 .border_color(move || {
                     if solid_of(shape()) {
@@ -157,13 +116,18 @@ where
                     }
                 }),
         )
-        .child(marker_live(tone, shape))
         .child(view().w(px(8.0)))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
-                .text_color(t::ink_secondary),
+                .font_weight(f::W_MEDIUM)
+                // 告警/失败的文字跟语气色走（扫读时先看到色）；中性与正常的
+                // 状态文字保持次级墨，不和名字列抢。
+                .text_color(move || match tone() {
+                    Tone::Caution | Tone::Critical => (tone().ink())(),
+                    Tone::Neutral | Tone::Success => t::ink_secondary(),
+                }),
         )
 }
 
@@ -206,6 +170,7 @@ pub fn head_cell(label: &'static str, width: f32) -> impl IntoElement {
             text(label)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
+                .font_weight(f::W_MEDIUM)
                 .text_color(t::ink_tertiary),
         )
 }
@@ -221,6 +186,7 @@ pub fn head_cell_grow(label: &'static str) -> impl IntoElement {
             text(label)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
+                .font_weight(f::W_MEDIUM)
                 .text_color(t::ink_tertiary),
         )
 }
@@ -239,6 +205,7 @@ pub fn cell_grow(label: impl IntoReactive<SharedString> + 'static) -> impl IntoE
             text(label)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
+                .font_weight(f::W_MEDIUM)
                 .text_color(t::ink),
         )
 }
@@ -318,6 +285,85 @@ pub use crate::forms::{
 };
 pub use crate::overlays::{with_hint, with_hint_on};
 
+/// 片组件的唯一实现：筛选片（带计数、有边）、单选档位（无计数、有边）、
+/// 页级分段（无计数、无边、放进轨道里）外皮全同，只差这两处。旧版三份
+/// 拷贝逐字重复，改一处选中色要改三处——收成这一份，三个公开名只是转发。
+fn chip_core<L, S, O, C>(label: L, count: C, bordered: bool, is_sel: S, on: O) -> impl IntoElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    S: Fn() -> bool + Copy + 'static,
+    O: Fn() + Copy + 'static,
+    C: Fn() -> Option<usize> + Copy + 'static,
+{
+    // 不加 justify_center、子项一律 flex_shrink_0：居中会让计数在首帧
+    // 量测未稳时被推到右缘外（golden 实测「全部 8」的 8 被边框切掉）。
+    let mut chip = view()
+        .h(px(m::CONTROL_H_SM))
+        .px(px(14.0))
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
+        .rounded(m::radius)
+        .bg(move || {
+            if is_sel() {
+                t::selection()
+            } else if bordered {
+                t::control_fill()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
+        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
+        .on_press(on);
+    if bordered {
+        chip = chip.border_1().border_color(move || {
+            if is_sel() {
+                t::brand()
+            } else {
+                t::control_stroke()
+            }
+        });
+    }
+    chip.child(
+        text(label)
+            .flex_shrink_0()
+            .text_size(px(f::CAPTION))
+            .font_family(f::FONT_TEXT)
+            .font_weight(f::W_MEDIUM)
+            .text_color(move || {
+                if is_sel() {
+                    t::brand_ink()
+                } else {
+                    t::ink_secondary()
+                }
+            }),
+    )
+    .child(when(
+        move || count().is_some(),
+        move || {
+            view()
+                .flex_row()
+                .items_center()
+                .flex_shrink_0()
+                .child(view().w(px(8.0)).flex_shrink_0())
+                .child(
+                    text(move || count().map(|n| n.to_string()).unwrap_or_default())
+                        .flex_shrink_0()
+                        .text_size(px(f::CAPTION))
+                        .font_family(f::FONT_MONO)
+                        .text_color(move || {
+                            if is_sel() {
+                                t::brand_ink()
+                            } else {
+                                t::ink_tertiary()
+                            }
+                        }),
+                )
+        },
+    ))
+}
+
 /// 筛选片：标签 + 计数，选中态由它自己的闭包决定颜色。
 ///
 /// 计数是闭包：M3 起它是从真数据现算的，切换环境、启停之后同屏的四个计数必须
@@ -328,55 +374,7 @@ where
     O: Fn() + Copy + 'static,
     C: Fn() -> usize + Copy + 'static,
 {
-    view()
-        .h(px(26.0))
-        .px(px(12.0))
-        .flex_row()
-        .items_center()
-        .rounded(m::radius)
-        .border_1()
-        .border_color(move || {
-            if is_sel() {
-                t::brand()
-            } else {
-                t::control_stroke()
-            }
-        })
-        .bg(move || {
-            if is_sel() {
-                t::selection()
-            } else {
-                t::control_fill()
-            }
-        })
-        .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
-        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(move || {
-                    if is_sel() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_secondary()
-                    }
-                }),
-        )
-        .child(view().w(px(8.0)))
-        .child(
-            text(move || count().to_string())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(move || {
-                    if is_sel() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_tertiary()
-                    }
-                }),
-        )
+    chip_core(label, move || Some(count()), true, is_sel, on)
 }
 
 /// 单选档位（设置里的外观三档）。与筛选片同一套皮，但**不带计数**：
@@ -387,42 +385,7 @@ where
     S: Fn() -> bool + Copy + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
-        .h(px(26.0))
-        .px(px(12.0))
-        .flex_row()
-        .items_center()
-        .rounded(m::radius)
-        .border_1()
-        .border_color(move || {
-            if is_sel() {
-                t::brand()
-            } else {
-                t::control_stroke()
-            }
-        })
-        .bg(move || {
-            if is_sel() {
-                t::selection()
-            } else {
-                t::control_fill()
-            }
-        })
-        .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
-        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(move || {
-                    if is_sel() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_secondary()
-                    }
-                }),
-        )
+    chip_core(label, || None, true, is_sel, on)
 }
 
 /// 页级分段胶囊（Lobe 规格 §3 Tabs 三档之一）：放进轨道容器里用。
@@ -434,34 +397,7 @@ where
     S: Fn() -> bool + Copy + 'static,
     O: Fn() + Copy + 'static,
 {
-    view()
-        .h(px(26.0))
-        .px(px(12.0))
-        .flex_row()
-        .items_center()
-        .rounded(m::radius)
-        .bg(move || {
-            if is_sel() {
-                t::selection()
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
-        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-        .on_press(on)
-        .child(
-            text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(move || {
-                    if is_sel() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_secondary()
-                    }
-                }),
-        )
+    chip_core(label, || None, false, is_sel, on)
 }
 
 /// 顶部页签：文字 + 2 pt 下划线（当前页才有）。
@@ -499,6 +435,7 @@ where
                     text(label)
                         .text_size(px(f::BODY))
                         .font_family(f::FONT_TEXT)
+                        .font_weight(f::W_MEDIUM)
                         .text_color(move || {
                             if is_sel() {
                                 t::ink()
@@ -507,14 +444,14 @@ where
                             }
                         }),
                 )
-                .child(vspacer(8.0))
-                .child(
-                    view().w(px(20.0)).h(px(2.0)).bg(
-                        move || {
-                            if is_sel() { t::brand() } else { t::page() }
-                        },
-                    ),
-                ),
+                .child(vspacer(6.0))
+                .child(view().w(px(20.0)).h(px(2.0)).rounded(px(1.0)).bg(move || {
+                    if is_sel() {
+                        t::brand()
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })),
         )
 }
 
@@ -525,6 +462,7 @@ pub fn section_label(label: &'static str) -> impl IntoElement {
         text(label)
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
+            .font_weight(f::W_MEDIUM)
             .text_color(t::ink_tertiary),
     )
 }
@@ -803,6 +741,7 @@ where
                                 text(title)
                                     .text_size(px(f::BODY))
                                     .font_family(f::FONT_TEXT)
+                                    .font_weight(f::W_SEMIBOLD)
                                     .text_color(t::ink),
                             )
                             .child(spacer(12.0))

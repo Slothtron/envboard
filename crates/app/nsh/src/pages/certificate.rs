@@ -44,6 +44,7 @@ pub fn cert_page(ctx: Ctx) -> impl IntoElement {
                     text("证书")
                         .text_size(px(f::SUBTITLE))
                         .font_family(f::FONT_DISPLAY)
+                        .font_weight(f::W_SEMIBOLD)
                         .text_color(t::ink),
                 )
                 .child(ui::spacer(10.0))
@@ -184,9 +185,12 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
                 .child(when(
                     move || ctx.ca.get().map(|c| c.can_uninstall()).unwrap_or(false),
                     move || {
-                        ui::btn_text("卸载证书", t::critical, move || {
-                            actions::ask_uninstall_ca(ctx)
-                        })
+                        ui::btn_text_icon(
+                            "卸载证书",
+                            t::critical,
+                            ui::IconKind::Trash,
+                            move || actions::ask_uninstall_ca(ctx),
+                        )
                     },
                 ))
                 .child(ui::spacer(10.0))

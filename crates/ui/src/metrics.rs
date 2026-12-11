@@ -7,23 +7,26 @@
 //!
 //! 列宽**不在**这里：列宽是页面的排版决定（见 `crates/app/nsh/src/pages.rs`）。
 
-/// 列表行高。Win11 设置页 32–40，取 33。
-pub const ROW_H: f32 = 33.0;
+/// 列表行高。Win11 设置页 32–40；旧 33 在 12px 字下显得挤，取 36。
+pub const ROW_H: f32 = 36.0;
 
 /// 表头高。
-pub const HEAD_H: f32 = 28.0;
+pub const HEAD_H: f32 = 32.0;
 
 /// 工具条 / 抽屉头 / 抽屉脚高。
-pub const BAR_H: f32 = 48.0;
+pub const BAR_H: f32 = 44.0;
 
 /// 顶部页签高。
-pub const TAB_H: f32 = 40.0;
+pub const TAB_H: f32 = 36.0;
 
-/// 输入框与按钮的标准高度（默认档，32px 密度见 A4）。
+/// 输入框与按钮的标准高度（默认档）。
 pub const CONTROL_H: f32 = 32.0;
 
-/// 紧凑档：行内 / 紧凑控件（文字按钮、行内开关等）。
-pub const CONTROL_H_SM: f32 = 24.0;
+/// 紧凑档：行内 / 紧凑控件（文字按钮、行内开关、筛选片等）。
+pub const CONTROL_H_SM: f32 = 26.0;
+
+/// 内容窗格的页面留白：卡片四周各让这么多，页面底色由 `page` 透出。
+pub const PAGE_GAP: f32 = 12.0;
 
 /// 宽松档：仅弹层表单使用，不进列表行与工具条。
 pub const CONTROL_H_LG: f32 = 40.0;
@@ -68,14 +71,14 @@ pub const CAPTION_W: f32 = 40.0 * 3.0;
 use nsh_base::theme;
 use nsh_core::element::Length;
 
-/// 控件圆角的唯一取口：读主题的 `radius`（6px），随浅/深主题一起换。
+/// 控件圆角的唯一取口：读主题的 `radius`（8px），随浅/深主题一起换。
 pub fn radius() -> Length {
     Length::from(theme().radius)
 }
 
-/// 显式偏离白名单：Modal / Drawer 的 8px 覆盖。圆角真值是主题
-/// `cssVars.theme.radius`（6px），本常量只服务这两处显式覆盖，不得再扩散。
-pub const OVERLAY_RADIUS: f32 = 8.0;
+/// 显式偏离白名单：Modal / Drawer / 内容卡片的 12px 覆盖。圆角真值是主题
+/// `cssVars.theme.radius`（8px），本常量只服务这几处显式覆盖，不得再扩散。
+pub const OVERLAY_RADIUS: f32 = 12.0;
 
 // 阴影三档映射（B4）：Select 弹层已接 `shadow_sm`，Modal / Drawer /
 // 详情面板已接 `shadow_md`，调用点统一配 `shadow_color(t::shadow_tint())`。
@@ -90,7 +93,7 @@ pub const OVERLAY_RADIUS: f32 = 8.0;
 // 时长与缓动归 NSH 原生，应用层不另立时长常量，免得和原生节奏对不齐。
 // 抽屉滑入与指示器弹簧待原生 dock/sheet 迁移探针后一并接入，见清单的待办行。
 
-/// 详情抽屉宽。可拖 420–640，默认 480。
+/// 详情抽屉宽。可拖 420–640，默认 480（440 时抽屉脚五键会溢出右缘）。
 pub const DRAWER_W: f32 = 480.0;
 
 /// 确认框宽（一句话 + 两个按钮，再宽就是空白的行）。

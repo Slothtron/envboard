@@ -583,10 +583,17 @@ where
             .child(view().w(px(6.0)));
     }
 
+    let label_weight = match variant {
+        ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
+            f::W_MEDIUM
+        }
+        ButtonVariant::Text => f::W_NORMAL,
+    };
     button.child(
         text(label)
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
+            .font_weight(label_weight)
             .text_color(move || {
                 if disabled_ink.get() || busy_ink.get() {
                     t::ink_disabled()

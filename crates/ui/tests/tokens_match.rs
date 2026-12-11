@@ -207,7 +207,9 @@ fn every_token_and_metric_reference_is_declared() {
 
 #[test]
 fn radius_has_exactly_one_source_of_truth() {
-    // 圆角唯一真值在主题：`cssVars.theme.radius`（0.375rem = 6px，浅深共用）。
+    // 圆角唯一真值在主题：`cssVars.theme.radius`（0.5rem = 8px，浅深共用）。
+    // B 档视觉重构（2026-12-11）把控件圆角从 6px 放到 8px、窗格/模态覆盖放到
+    // 12px（OVERLAY_RADIUS）；改这个数要连同覆盖档一起重评（见 metrics.rs）。
     // Rust 侧只允许白名单里的显式偏离常量，不得再定义第二份圆角真值。
     let v = theme();
     let theme_block = v["cssVars"]["theme"]
@@ -218,15 +220,15 @@ fn radius_has_exactly_one_source_of_truth() {
         .unwrap_or_else(|| panic!("cssVars.theme.radius 必须存在，是圆角唯一真值"));
     assert_eq!(
         radius.as_str(),
-        Some("0.375rem"),
-        "主题 radius 必须是 6px（0.375rem），改数值前先改设计系统 §5"
+        Some("0.5rem"),
+        "主题 radius 必须是 8px（0.5rem），改数值前先改设计系统 §5 并重评 OVERLAY_RADIUS"
     );
 
     for constant in metric_const_names(METRICS) {
         if constant.contains("RADIUS") && !RADIUS_WHITELIST.contains(&constant.as_str()) {
             panic!(
                 "Rust 侧圆角常量 `{constant}` 不在白名单 {RADIUS_WHITELIST:?}：\
-                 圆角真值只认主题 `cssVars.theme.radius`，需要 8px 覆盖请走 OVERLAY_RADIUS"
+                 圆角真值只认主题 `cssVars.theme.radius`，需要 12px 覆盖请走 OVERLAY_RADIUS"
             );
         }
     }

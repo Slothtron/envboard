@@ -21,6 +21,15 @@ pub const FONT_DISPLAY: &str = "Microsoft YaHei UI";
 /// 等宽族：端口、路径、指纹、规则代码块。
 pub const FONT_MONO: &str = "Cascadia Mono";
 
+/// 字重档：层级靠字号 + 字重的组合拉开，不靠堆色阶。
+/// NSH 的 `font_weight` 只收静态值（不支持随信号求值），所以「选中才加粗」
+/// 这类条件字重做不出来；需要强调的标题在调用点直接钉一档。
+pub const W_NORMAL: nsh_core::element::FontWeight = nsh_core::element::FontWeight::NORMAL;
+/// 500：主导航、主按钮、行名。
+pub const W_MEDIUM: nsh_core::element::FontWeight = nsh_core::element::FontWeight::MEDIUM;
+/// 600：对话框标题、抽屉头、卡片标题。
+pub const W_SEMIBOLD: nsh_core::element::FontWeight = nsh_core::element::FontWeight::SEMIBOLD;
+
 /// 12：表头、单元格、说明、按钮文字。
 pub const CAPTION: f32 = 12.0;
 

@@ -97,37 +97,37 @@ fn tok(name: &'static str) -> AdaptiveColor {
 
 // ---- 表面 ----------------------------------------------------------------
 
-/// 缟 / 乌黑：窗口自身底色，α 0.80 透 Mica。
+/// 石墨灰 / 近黑：窗口自身底色，α 0.80 透 Mica。
 pub fn page() -> AdaptiveColor {
     tok(role::PAGE)
 }
 
-/// 象牙白 / 玄青：列表体、表头、状态条。
+/// 纯白 / 炭灰：列表体、表头、状态条。
 pub fn layer() -> AdaptiveColor {
     tok(role::LAYER)
 }
 
-/// 象牙白 / 黛：卡片、抽屉、浮层。
+/// 纯白 / 炭灰：卡片、抽屉、浮层。
 pub fn card() -> AdaptiveColor {
     tok(role::CARD_LAYER)
 }
 
-/// 精白 / 黛：输入框与次按钮的面。
+/// 纯白 / 深灰：输入框与次按钮的面。
 pub fn control_fill() -> AdaptiveColor {
     tok(role::CONTROL_FILL)
 }
 
-/// 玄青 6% / 霜色 10%。
+/// 近黑 6% / 纯白 8%。
 pub fn hover_fill() -> AdaptiveColor {
     tok(role::SUBTLE_HOVER)
 }
 
-/// 玄青 4% / 霜色 7%。
+/// 近黑 8% / 纯白 12%。
 pub fn pressed_fill() -> AdaptiveColor {
     tok(role::SUBTLE_PRESSED)
 }
 
-/// 月白 / 藏青：选中行底。
+/// 浅蓝灰 / 藏青：选中行底。
 ///
 /// **唯一保留原名的自有键**，不跟其余 32 个语义键一起加 `eb-` 前缀：
 /// nsh-base 的 `Theme::selection()` 按名字读 `selection` 键
@@ -186,7 +186,7 @@ pub fn brand_hover() -> AdaptiveColor {
     tok(role::BRAND_HOVER)
 }
 
-/// 品牌色**当文字**时用它：靛蓝在缟上 7.16:1，靛青本身只有 3.92:1，只能做填充。
+/// 品牌色**当文字**时用它：深一档的蓝在白底上约 6.3:1，品牌填充色本身只做填充。
 pub fn brand_ink() -> AdaptiveColor {
     tok(role::BRAND_INK)
 }
@@ -217,7 +217,7 @@ pub fn critical_hover() -> AdaptiveColor {
     tok(role::CRITICAL_HOVER)
 }
 
-/// 模态遮罩（玄青 40% / 近黑 80%）。它只出现在对话框背后一层 ——
+/// 模态遮罩（近黑 40% / 纯黑 70%）。它只出现在对话框背后一层 ——
 /// 抽屉按 R-5 明确**不加遮罩**，所以这个角色不许被拿去当页面底色。
 pub fn scrim() -> AdaptiveColor {
     tok(role::SCRIM)

@@ -67,15 +67,14 @@ pub fn env_page(
 fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl IntoElement {
     // 四个数从同一份数据现算，筛选片与状态条不会互相漂。
     let c = move || model::counts(&ctx.envs.get());
+    // 工具条透明地坐在页面灰上（与分段条同一块顶部区），层级交给下方卡片，
+    // 不再画满宽发丝线把顶部区切成三截。
     view()
         .h(px(m::BAR_H))
         .w_full()
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .border_b_1()
-        .border_color(t::divider)
-        .bg(t::page)
         .child(ui::search_input("搜索环境、端口或规则", search))
         .child(ui::spacer(12.0))
         .child(ui::pill_live(
@@ -128,9 +127,6 @@ fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .border_b_1()
-        .border_color(t::divider)
-        .bg(t::layer)
         .child(
             view()
                 .flex_row()
@@ -140,7 +136,7 @@ fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
                 .rounded(m::radius)
                 .border_1()
                 .border_color(t::control_stroke)
-                .bg(t::page)
+                .bg(t::control_fill)
                 .child(ui::segmented_tab(
                     "实例",
                     move || section.get() == 0,
@@ -404,11 +400,12 @@ pub fn drawer(ctx: Ctx) -> impl IntoElement {
 fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
     let name = signal(e.name.clone());
     let open = ctx.drawer;
+    // 浮卡式抽屉：四周留 `PAGE_GAP`，和内容卡片同一套间距语言，不再贴边满高。
     view()
         .absolute()
-        .top(px(0.0))
-        .right(px(0.0))
-        .bottom(px(0.0))
+        .top(px(m::PAGE_GAP))
+        .right(px(m::PAGE_GAP))
+        .bottom(px(m::PAGE_GAP))
         .z_index(1)
         .w(px(m::DRAWER_W))
         .flex_col()
@@ -446,6 +443,7 @@ fn drawer_head(name: String, health: Health, open: Signal<bool>) -> impl IntoEle
             text(name)
                 .text_size(px(f::BODY))
                 .font_family(f::FONT_TEXT)
+                .font_weight(f::W_SEMIBOLD)
                 .text_color(t::ink),
         )
         .child(ui::spacer(8.0))

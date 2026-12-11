@@ -470,15 +470,13 @@ fn env_of(cap: Cap) -> Option<crate::model::Env> {
 fn toolbar(cap: Cap) -> impl IntoElement {
     let listen = move || env_of(cap).map(|env| env.listen).unwrap_or_default();
     let running = move || env_of(cap).map(|env| env.capture).unwrap_or(false);
+    // 工具条透明地坐在页面灰上，层级交给下方卡片窗格（与环境页同一语言）。
     view()
         .h(px(m::BAR_H))
         .w_full()
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .border_b_1()
-        .border_color(t::divider)
-        .bg(t::page)
         .child(ui::btn_text("← 环境", t::ink_secondary, move || {
             cap.ctx.page.set(0)
         }))
@@ -487,6 +485,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
             text(move || cap.name.get())
                 .text_size(px(f::BODY))
                 .font_family(f::FONT_TEXT)
+                .font_weight(f::W_SEMIBOLD)
                 .text_color(t::ink),
         )
         .child(ui::spacer(8.0))
@@ -525,15 +524,24 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         .child(view().flex_1())
         .child(when(
             move || !running(),
-            move || ui::btn_primary("开启抓包", move || toggle_capture(cap, false)),
+            move || {
+                ui::btn_primary_icon("开启抓包", ui::IconKind::Play, move || {
+                    toggle_capture(cap, false)
+                })
+            },
         ))
         .child(when(running, move || {
-            ui::btn_subtle("停止抓包", move || toggle_capture(cap, true))
+            ui::btn_subtle_icon("停止抓包", ui::IconKind::Square, move || {
+                toggle_capture(cap, true)
+            })
         }))
         .child(ui::spacer(6.0))
-        .child(ui::btn_text("清空", t::ink_secondary, move || {
-            ask_clear(cap)
-        }))
+        .child(ui::btn_text_icon(
+            "清空",
+            t::ink_secondary,
+            ui::IconKind::Trash,
+            move || ask_clear(cap),
+        ))
         .child(ui::spacer(6.0))
         // 导出对齐桌面工具条：只出 HAR（JSONL 是后端能力，页面不摆两个按钮）。
         .child(ui::btn_text_icon(
@@ -1075,11 +1083,13 @@ fn open_detail(cap: Cap, request_id: u64) {
 // 标题上的「复制美化 / 复制原文」也要跟着变。
 
 fn detail_panel(cap: Cap) -> AnyElement {
+    // 与环境抽屉同一语言：浮卡四周留 `PAGE_GAP`（面板定位在卡片窗格内，
+    // inset 后正好与窗格边沿齐缝）。
     view()
         .absolute()
-        .top(px(0.0))
-        .right(px(0.0))
-        .bottom(px(0.0))
+        .top(px(m::PAGE_GAP))
+        .right(px(m::PAGE_GAP))
+        .bottom(px(m::PAGE_GAP))
         .z_index(1)
         .w(px(m::DRAWER_W))
         .flex_col()

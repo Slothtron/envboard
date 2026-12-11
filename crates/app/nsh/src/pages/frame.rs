@@ -7,6 +7,7 @@
 //!
 //! 证书页是刻意的例外：它是居中说明页，没有工具栏与内容窗格，不套这个骨架。
 
+use envboard_ui::metrics as m;
 use envboard_ui::tokens as t;
 use nsh_core::prelude::*;
 
@@ -21,24 +22,41 @@ pub(super) fn page_frame(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElem
     frame(top, body, false)
 }
 
-fn frame(top: Vec<AnyElement>, body: Vec<AnyElement>, relative: bool) -> AnyElement {
-    let pane = view()
-        .flex_1()
-        .w_full()
-        .overflow_hidden()
-        .bg(t::layer)
-        .children(body);
-    let pane = if relative { pane.relative() } else { pane };
-
-    let root = view()
+/// 嵌套子页骨架（规则 / 上游代理挂在环境页的窗格里）：外层已有卡片窗格，
+/// 内层不再套卡片边距与底色，只留「工具条 + 内容」两段竖排，避免卡片套卡片。
+pub(super) fn page_frame_flat(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElement {
+    view()
         .flex_1()
         .w_full()
         .h_full()
         .flex_col()
         .children(top)
-        .child(pane);
-    // 抓包页原先自带 `bg(page)`（内容窗格要盖在它上面定位详情）；其余三页的根
-    // 是透明的，套上同一只色会整片变深 —— 那不是骨架统一，是视觉回归。
-    let root = if relative { root.bg(t::page) } else { root };
-    root.into_element()
+        .child(view().flex_1().w_full().overflow_hidden().children(body))
+        .into_element()
+}
+
+fn frame(top: Vec<AnyElement>, body: Vec<AnyElement>, relative: bool) -> AnyElement {
+    // 内容窗格是卡片：四周留 `PAGE_GAP`，底色透出窗口的 `page` 灰，
+    // 靠一圈卡片描边与底色拉开层级（不再靠全文铺同一只色硬撑）。
+    let pane = view()
+        .flex_1()
+        .mx(px(m::PAGE_GAP))
+        .mb(px(m::PAGE_GAP))
+        .overflow_hidden()
+        .rounded(px(m::OVERLAY_RADIUS))
+        .border_1()
+        .border_color(t::card_stroke)
+        .bg(t::layer)
+        .children(body);
+    let pane = if relative { pane.relative() } else { pane };
+
+    view()
+        .flex_1()
+        .w_full()
+        .h_full()
+        .flex_col()
+        .bg(t::page)
+        .children(top)
+        .child(pane)
+        .into_element()
 }

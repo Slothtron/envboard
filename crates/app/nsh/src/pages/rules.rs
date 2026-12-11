@@ -17,8 +17,9 @@ pub(super) fn rules_page(ctx: Ctx) -> impl IntoElement {
         actions::refresh_rules(ctx);
     }
 
-    // 根容器与内容窗格由 `frame` 统一定义；编辑器模态由 shell 的 modal_host 挂载。
-    super::frame::page_frame(
+    // 本页嵌在环境页卡片窗格里，用 flat 骨架（不套第二层卡片）；
+    // 编辑器模态由 shell 的 modal_host 挂载。
+    super::frame::page_frame_flat(
         vec![rules_toolbar(ctx, search).into_element()],
         vec![rules_body(ctx, search).into_element()],
     )

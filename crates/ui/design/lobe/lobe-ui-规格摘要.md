@@ -5,7 +5,7 @@
 | 来源仓库 | `https://github.com/lobehub/lobe-ui` |
 | 原项目许可 | MIT（见同目录 `LICENSE`） |
 | 取用日期 | 2026-12-09 |
-| 用途 | 仅取组件解剖、变体、档位、状态与令牌语义对照；**结构照 Lobe，色值留宣纸 / 夜黛** |
+| 用途 | 仅取组件解剖、变体、档位、状态与令牌语义对照；**结构照 Lobe，色值走 envboard 中性现代令牌（石墨 / 曜）** |
 | 对应方案 | EB-DESIGN-004 v2.1（`docs/envboard-lobeui-方案B-迁移方案.md`）§4 / §6 |
 
 > 本目录是给实现者看的「解剖图」，不是依赖；纯文本，不进 Cargo 依赖（`dep_face` 不变）。
@@ -39,8 +39,8 @@
 
 | 项 | 取值 |
 | --- | --- |
-| 控件高度 | 24（行内 / 紧凑）/ 32（默认）/ 40（**仅弹层表单**） |
-| 圆角 | 真值 6px（`cssVars.theme.radius`）；表格 / 面板 `rounded-none`（0）；控件、徽标、原生浮层 6；Tag 6；Modal / Drawer 显式覆盖 8（白名单偏离） |
+| 控件高度 | 26（行内 / 紧凑）/ 32（默认）/ 40（**仅弹层表单**） |
+| 圆角 | 真值 8px（`cssVars.theme.radius`）；表格行本身无圆角，窗格卡片 / Modal / Drawer 显式覆盖 12（白名单偏离） |
 | 间距 | 4 / 8 / 12 / 16 / 24；2 保留为语义线（下划线 / 分隔线） |
 | 字阶 | 12 / 14 / 16 / 20；< 12 禁用；不用 510 字重（中文无该字形） |
 | 阴影三档 | Tooltip `shadow_xs`；Popover / Menu / Select 弹层 `shadow_sm`；Modal / Drawer / Toast `shadow_md`；颜色统一 `shadow_color(t::shadow_tint)`；卡片 / 表格 / 列表行 / 工具条零阴影 |
@@ -80,7 +80,7 @@
 
 ## 4. 边界声明
 
-- **只取结构，不取色值**：解剖、变体、档位、状态、分区照 Lobe；所有颜色一律走 envboard 宣纸 / 夜黛令牌，不抄 Lobe 中性灰。
+- **只取结构，不取色值**：解剖、变体、档位、状态、分区照 Lobe；所有颜色一律走 envboard 中性现代令牌（石墨 / 曜），具体色值只在 `themes/default.json`。
 - **不引运行时**：不引入 React / antd / Lobe 包；**不 vendor 其 CSS / TS**；本目录纯文本，不进 Cargo 依赖。
 - **包装优先**：nsh 已有组件一律包装（只做令牌化 class / style + props 映射），不自建；包装层不得重写原生行为（延迟、关闭路径、键盘、层级都归 nsh）。
 - 不做 Lobe 的 Chat、Markdown、CodeEditor、Mermaid、Image、Video、Dashboard、Brand 系列。
