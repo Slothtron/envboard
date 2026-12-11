@@ -11,9 +11,11 @@
 //! 唯一源在这一个文件里，宿主用 `include_str!` 编进二进制，改色不必改代码。
 //! 文件名按约定的 `default` 命名；具体是哪套色写在 JSON 的 `name` 字段里。
 
+pub mod atoms;
 pub mod font;
 pub mod forms;
 pub mod metrics;
+pub mod overlays;
 pub mod primitives;
 pub mod tokens;
 

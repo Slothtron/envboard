@@ -487,6 +487,44 @@ where
     B: IntoReactive<bool> + 'static,
     O: Fn() + 'static,
 {
+    button_core(label, variant, ink, disabled, busy, None, on_press)
+}
+
+/// 带图标与忙态的按钮：图标走 `atoms::icon`（标签左侧），墨色与标签同步
+/// （忙/禁用时一起走禁用色）。样式仍共用同一份实现。
+pub fn button_with_icon<L, I, B, O>(
+    label: L,
+    variant: ButtonVariant,
+    ink: I,
+    disabled: impl IntoReactive<bool>,
+    busy: B,
+    icon: crate::atoms::IconKind,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_core(label, variant, ink, disabled, busy, Some(icon), on_press)
+}
+
+fn button_core<L, I, B, O>(
+    label: L,
+    variant: ButtonVariant,
+    ink: I,
+    disabled: impl IntoReactive<bool>,
+    busy: B,
+    icon: Option<crate::atoms::IconKind>,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
     let disabled = disabled.into_reactive();
     let disabled_ink = disabled.clone();
     let busy = busy.into_reactive();
@@ -530,6 +568,20 @@ where
         ButtonVariant::Destructive => button.bg(t::critical).hover(|s| s.bg(t::critical_hover)),
         ButtonVariant::Text => button.hover(|s| s.bg(t::hover_fill)),
     };
+
+    if let Some(kind) = icon {
+        let icon_disabled = disabled_ink.clone();
+        let icon_busy = busy_ink.clone();
+        button = button
+            .child(crate::atoms::icon(kind, 14.0, move || {
+                if icon_disabled.get() || icon_busy.get() {
+                    t::ink_disabled()
+                } else {
+                    ink()
+                }
+            }))
+            .child(view().w(px(6.0)));
+    }
 
     button.child(
         text(label)
@@ -598,6 +650,83 @@ where
     O: Fn() + 'static,
 {
     button_with_busy(label, ButtonVariant::Primary, t::on_brand, false, busy, on)
+}
+
+// 带图标的语义别名：同样只有转发，图标与忙态都走上面的核心实现。
+pub fn primary_button_with_icon<L, O>(
+    label: L,
+    icon: crate::atoms::IconKind,
+    on: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button_with_icon(
+        label,
+        ButtonVariant::Primary,
+        t::on_brand,
+        false,
+        false,
+        icon,
+        on,
+    )
+}
+
+pub fn primary_button_busy_with_icon<L, B, O>(
+    label: L,
+    icon: crate::atoms::IconKind,
+    busy: B,
+    on: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_with_icon(
+        label,
+        ButtonVariant::Primary,
+        t::on_brand,
+        false,
+        busy,
+        icon,
+        on,
+    )
+}
+
+pub fn secondary_button_with_icon<L, O>(
+    label: L,
+    icon: crate::atoms::IconKind,
+    on: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button_with_icon(
+        label,
+        ButtonVariant::Secondary,
+        t::ink,
+        false,
+        false,
+        icon,
+        on,
+    )
+}
+
+pub fn text_button_with_icon<L, I, O>(
+    label: L,
+    ink: I,
+    icon: crate::atoms::IconKind,
+    on: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    O: Fn() + 'static,
+{
+    button_with_icon(label, ButtonVariant::Text, ink, false, false, icon, on)
 }
 
 #[cfg(test)]

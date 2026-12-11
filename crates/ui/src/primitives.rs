@@ -306,11 +306,17 @@ pub fn toned_divider() -> impl IntoElement {
 
 // 四个按钮语义名的**定义全在 `forms`**（那里只有一份样式），这里按旧名再导出一次，
 // 页面沿用 `primitives as ui` 的别名即可；改名不产生第二套按钮组件。
+pub use crate::atoms::{IconKind, icon};
 pub use crate::forms::{
     destructive_button as btn_destructive, primary_button as btn_primary,
-    primary_button_busy as btn_primary_busy, secondary_button as btn_subtle,
-    text_button as btn_text, text_button as btn_text_live, text_button_busy as btn_text_busy,
+    primary_button_busy as btn_primary_busy,
+    primary_button_busy_with_icon as btn_primary_busy_icon,
+    primary_button_with_icon as btn_primary_icon, secondary_button as btn_subtle,
+    secondary_button_with_icon as btn_subtle_icon, text_button as btn_text,
+    text_button as btn_text_live, text_button_busy as btn_text_busy,
+    text_button_with_icon as btn_text_icon,
 };
+pub use crate::overlays::{with_hint, with_hint_on};
 
 /// 筛选片：标签 + 计数，选中态由它自己的闭包决定颜色。
 ///
@@ -540,9 +546,28 @@ pub fn centered_message(message: impl Into<SharedString>) -> AnyElement {
         .into_element()
 }
 
-/// [`centered_message`] 的语义名：列表没有可显示的行时用它。
+/// 列表空态：在居中说明之上多一枚图标（规格 §3 Empty 的 icon 槽）；
+/// 加载中与失败仍走无图标的 [`centered_message`]，不靠图标区分状态。
 pub fn empty_state(message: impl Into<SharedString>) -> AnyElement {
-    centered_message(message)
+    view()
+        .flex_1()
+        .w_full()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .child(crate::atoms::icon(
+            crate::atoms::IconKind::Info,
+            28.0,
+            t::ink_disabled,
+        ))
+        .child(vspacer(10.0))
+        .child(
+            text(message.into())
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .text_color(t::ink_secondary),
+        )
+        .into_element()
 }
 
 /// 键（84 pt，二级墨）+ 值，行高 28。
@@ -577,7 +602,7 @@ pub fn kv(
 struct AlertFace {
     bg: fn() -> AdaptiveColor,
     border: fn() -> AdaptiveColor,
-    icon: &'static str,
+    icon: crate::atoms::IconKind,
     ink: fn() -> AdaptiveColor,
 }
 
@@ -594,25 +619,25 @@ pub fn alert(
         Tone::Neutral => AlertFace {
             bg: t::control_fill,
             border: t::control_stroke,
-            icon: "•",
+            icon: crate::atoms::IconKind::Info,
             ink: t::ink_secondary,
         },
         Tone::Success => AlertFace {
             bg: t::success_weak,
             border: t::border_secondary,
-            icon: "✓",
+            icon: crate::atoms::IconKind::Check,
             ink: t::success,
         },
         Tone::Caution => AlertFace {
             bg: t::caution_weak,
             border: t::border_secondary,
-            icon: "!",
+            icon: crate::atoms::IconKind::AlertTriangle,
             ink: t::caution_ink,
         },
         Tone::Critical => AlertFace {
             bg: t::critical_weak,
             border: t::border_secondary,
-            icon: "✕",
+            icon: crate::atoms::IconKind::X,
             ink: t::critical,
         },
     };
@@ -627,12 +652,7 @@ pub fn alert(
         .border_1()
         .border_color(face.border)
         .bg(face.bg)
-        .child(
-            text(face.icon)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(face.ink),
-        )
+        .child(crate::atoms::icon(face.icon, 14.0, face.ink))
         .child(
             view()
                 .flex_1()
