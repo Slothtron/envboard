@@ -39,7 +39,10 @@ envboard-ui = { path = "crates/ui" }
 # 不引 webview。版本必须钉死：0.x 的小版本签过破坏性变更（Rust 与 TSX 统一命名、
 # `List` / `Dialog` 替换旧别名、0.7 窗口模型 v2）。
 nsh-base = "=0.9.0"
-nsh-core = "=0.9.0"
+# `svg`：设计系统的图标原子（crates/ui/src/atoms.rs）走原生 `svg()` 元素，
+# 不开这个 feature 时只剩平台图片回退路径、画不出 SVG 矢量图标（2026-12-11
+# 探针实测）。代价是 resvg 等解析依赖进锁定树。
+nsh-core = { version = "=0.9.0", features = ["svg"] }
 
 # 外部依赖：版本写在这里，成员一律 `workspace = true`。
 #
