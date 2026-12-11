@@ -8,7 +8,7 @@ NSH 0.9.0 原生能力实测（2026-12-11 探针）。
 | --- | --- | --- | --- |
 | 模态进场（设置/确认/三编辑器） | 原生 `ModalAnimation::Fade` | 原生时长（应用层不另立） | 已接（五处调用点统一 Fade；不用默认 Slide——桌面对话框不从底滑上） |
 | 抽屉滑入（环境详情/抓包详情） | 原生 dock/sheet 的 SheetMotion（nsh-base 内部，未公开） | 待探针定 | **待办**：当前为瞬时挂载。native 迁移需评估 dock 行为与 R-5（无遮罩、点外不关）的合规性，不自研 AnimatedValue 逆向绑定 |
-| 主导航页签指示器 | 原生 `tabs` indicator 弹簧 | 280ms / 阻尼 0.85（规格） | **阻塞**：core 当前不渲染 indicator 且强制指示器宽度跟随目标帧（见 `primitives::nav_tab` 注释），保持 20×2 自绘下划线瞬时切换 |
+| 侧栏导航指示（原主导航页签指示器） | 原生 `tabs` indicator 弹簧 | 280ms / 阻尼 0.85（规格） | **阻塞**：core 当前不渲染 indicator 且强制指示器宽度跟随目标帧（见 `primitives::sidebar_item_live` 注释），保持左侧 3pt 自绘条瞬时切换 |
 | 悬停/按下变色（行/片/分段/按钮） | 样式槽 hover/active | `eb-subtle-hover` / `eb-subtle-pressed` | 已接（颜色槽）；变色为瞬时切换，无过渡曲线——过渡需 AnimatedValue 绑定探针后统一接，不逐处自创 |
 | 焦点环 | 原生 `focus_visible` + 本层环样式 | `FOCUS_RING_W`/`FOCUS_RING_OFFSET` | 已接（键盘移动时出现） |
 | 忙态 | 原生 `ButtonProps.busy` | 无障碍态 + 禁用墨色 | 已接（启停/安装证书）；spinner 视觉待图标层探针（nsh-base 有 spinner 组件，接入时统一走 forms） |

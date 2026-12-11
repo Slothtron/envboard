@@ -1,4 +1,5 @@
-//! 三个页面：环境列表（含实例/规则两个子页签与详情抽屉）与证书页。
+//! 五个一级页面（侧栏单级导航，EB-UI-SIDEBAR-01）：实例、规则、上游代理、
+//! 抓包、证书，另有详情抽屉挂在实例页面内。
 //! 只组合 `envboard_ui` 的原语；颜色一律经 `tokens.rs` 的具名角色，
 //! 业务语义（状态、文案、计数、过滤）一律经 `model`，写操作一律经 `actions`。
 //!
@@ -13,12 +14,12 @@ mod frame;
 mod proxies;
 mod rules;
 
-/// 抓包子页（M5，EB-DESIGN-004 方案 C）。
+/// 抓包页（M5，EB-DESIGN-004 方案 C）。
 pub mod capture;
 
 pub use certificate::cert_page;
 pub use dialogs::{confirm_dialog, settings_dialog};
-pub use environment::{drawer, env_page};
+pub use environment::{drawer, instances_page};
 pub use environment_editor::env_editor;
-pub use proxies::proxy_editor;
-pub use rules::rule_editor;
+pub use proxies::{proxies_page, proxy_editor};
+pub use rules::{rule_editor, rules_page};

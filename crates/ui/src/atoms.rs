@@ -27,8 +27,12 @@ pub enum IconKind {
     Pencil,
     MoreHorizontal,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Search,
     Activity,
+    List,
+    Network,
 }
 
 fn paths(kind: IconKind) -> &'static str {
@@ -87,6 +91,8 @@ fn paths(kind: IconKind) -> &'static str {
             r#"<circle cx="19" cy="12" r="1"/>"#,
         ),
         IconKind::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
+        IconKind::ChevronLeft => r#"<path d="m15 18-6-6 6-6"/>"#,
+        IconKind::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
         IconKind::Search => concat!(
             r#"<circle cx="11" cy="11" r="8"/>"#,
             r#"<path d="m21 21-4.34-4.34"/>"#,
@@ -94,6 +100,21 @@ fn paths(kind: IconKind) -> &'static str {
         IconKind::Activity => {
             r#"<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>"#
         }
+        IconKind::List => concat!(
+            r#"<line x1="8" y1="6" x2="21" y2="6"/>"#,
+            r#"<line x1="8" y1="12" x2="21" y2="12"/>"#,
+            r#"<line x1="8" y1="18" x2="21" y2="18"/>"#,
+            r#"<line x1="3" y1="6" x2="3.01" y2="6"/>"#,
+            r#"<line x1="3" y1="12" x2="3.01" y2="12"/>"#,
+            r#"<line x1="3" y1="18" x2="3.01" y2="18"/>"#,
+        ),
+        IconKind::Network => concat!(
+            r#"<rect x="16" y="2" width="6" height="6" rx="1"/>"#,
+            r#"<rect x="2" y="16" width="6" height="6" rx="1"/>"#,
+            r#"<rect x="9" y="2" width="6" height="6" rx="1"/>"#,
+            r#"<path d="M5 16v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3"/>"#,
+            r#"<path d="M12 12V8"/>"#,
+        ),
     }
 }
 
@@ -142,8 +163,12 @@ mod tests {
             IconKind::Pencil,
             IconKind::MoreHorizontal,
             IconKind::ChevronDown,
+            IconKind::ChevronLeft,
+            IconKind::ChevronRight,
             IconKind::Search,
             IconKind::Activity,
+            IconKind::List,
+            IconKind::Network,
         ] {
             assert!(!paths(kind).is_empty(), "{kind:?} 的路径不应为空");
             assert!(

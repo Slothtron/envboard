@@ -10,16 +10,16 @@ use crate::model::catalog::{RulesState, filtered_rules};
 const COL_RULE_NAME: f32 = 240.0;
 const COL_RULE_ACTION: f32 = 176.0;
 
-pub(super) fn rules_page(ctx: Ctx) -> impl IntoElement {
+pub fn rules_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
     // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
     if matches!(ctx.rules.get_untracked(), RulesState::Idle) {
         actions::refresh_rules(ctx);
     }
 
-    // 本页嵌在环境页卡片窗格里，用 flat 骨架（不套第二层卡片）；
+    // 一级目的地：常规卡片骨架（不再嵌在环境页窗格里）。
     // 编辑器模态由 shell 的 modal_host 挂载。
-    super::frame::page_frame_flat(
+    super::frame::page_frame(
         vec![rules_toolbar(ctx, search).into_element()],
         vec![rules_body(ctx, search).into_element()],
     )
@@ -32,9 +32,6 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .border_b_1()
-        .border_color(t::divider)
-        .bg(t::page)
         .child(ui::search_input("搜索规则集或引用环境", search))
         .child(ui::spacer(12.0))
         .child(view().flex_1())

@@ -19,7 +19,7 @@ use nsh_core::prelude::*;
 
 use crate::feedback::{Channel, Feedback, Notice};
 use crate::model::{
-    self, Env, Health,
+    self, Env, Health, Route,
     catalog::{ProxiesState, ProxyDraft, ProxyEditor, RuleDraft, RuleEditor, RulesState},
     form::{EnvDraft, EnvEditor},
 };
@@ -30,10 +30,10 @@ use crate::service;
 /// 可以随点随传，不需要 `Rc<RefCell<..>>` 那一套。
 #[derive(Clone, Copy)]
 pub struct Ctx {
-    /// 顶层页签（0 环境 / 1 证书 / 2 抓包）。抓包是正式页面，不再是环境页的二选一。
-    pub page: Signal<usize>,
-    /// 环境页的子页签（0 实例 / 1 规则 / 2 上游代理），与 page 一起决定反馈优先级。
-    pub section: Signal<usize>,
+    /// 一级目的地（侧栏五项，见 `model::Route`）。取代旧 page×section 双信号。
+    pub route: Signal<Route>,
+    /// 侧栏收起为图标轨（`ui.json` 的 `sidebar_collapsed`，默认展开）。
+    pub sidebar_collapsed: Signal<bool>,
     pub envs: Signal<Vec<Env>>,
     /// 正在启停的环境名：活儿在 worker 线程上跑，行尾按钮据此亮忙态并拒绝连点。
     pub busy_envs: Signal<Vec<String>>,
@@ -72,12 +72,12 @@ pub struct Ctx {
 
 impl Ctx {
     /// 页面行内条与状态条共用同一选择规则；关闭时只清当前可见的那一条。
-    /// 页面行内条与状态条共用的唯一出口：判据交给 `feedback.active(page, section)`，
-    /// 页面不再传 `true/false` 猜自己在哪（抓包升为顶层页后布尔已经不够用）。
+    /// 页面行内条与状态条共用的唯一出口：判据交给 `feedback.active(route)`，
+    /// 页面不再传 `true/false` 猜自己在哪（单级路由后布尔已经不够用）。
     pub fn inline_notice(&self) -> Option<(Channel, Notice)> {
         self.feedback
             .get()
-            .active_channel(self.page.get(), self.section.get())
+            .active_channel(self.route.get())
             .map(|(channel, notice)| (channel, notice.clone()))
     }
 
@@ -85,12 +85,23 @@ impl Ctx {
         let channel = self
             .feedback
             .get()
-            .active_channel(self.page.get(), self.section.get())
+            .active_channel(self.route.get())
             .map(|(channel, _)| channel);
         if let Some(channel) = channel {
             self.feedback.update(|feedback| feedback.clear(channel));
         }
     }
+}
+
+/// 切路由的唯一入口：侧栏项、抽屉「抓包日志」、抓包页「返回」全走这里，
+/// 不在各处手写 `route.set` 再补副作用。去抓包页时若还没选环境，
+/// 缺省落在第一个环境（与旧顶栏抓包页签同一条规则）。
+pub fn go_route(cx: Ctx, route: Route) {
+    if route == Route::Capture && cx.capture_env.get().is_none() {
+        cx.capture_env
+            .set(cx.envs.get().first().map(|env| env.name.clone()));
+    }
+    cx.route.set(route);
 }
 
 /// 轻提示自动消失：每次显示都起一个定时器，到点只清掉**自己那次**写进去的值
@@ -282,6 +293,17 @@ pub fn set_close_to_tray(cx: Ctx, on: bool) {
         && let Err(error) = prefs::set_close_to_tray(path, on)
     {
         note(cx, format!("开关已生效，但没写进 ui.json：{error}"));
+    }
+}
+
+/// 侧栏展开/收起切换：立刻生效并写进 `ui.json` 的 `sidebar_collapsed`。
+pub fn toggle_sidebar(cx: Ctx) {
+    let collapsed = !cx.sidebar_collapsed.get();
+    cx.sidebar_collapsed.set(collapsed);
+    if let Some(path) = service::ui_prefs_file()
+        && let Err(error) = prefs::set_sidebar_collapsed(path, collapsed)
+    {
+        note(cx, format!("侧栏已切换，但没写进 ui.json：{error}"));
     }
 }
 

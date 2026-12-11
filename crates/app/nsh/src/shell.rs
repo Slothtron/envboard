@@ -1,7 +1,7 @@
-//! envboard 的壳：标题栏、顶部导航、三个页面、一条全局状态条、一条轻提示。
+//! envboard 的壳：标题栏、左侧导航、五个一级页面、一条全局状态条、一条轻提示。
 //!
-//! 空间与度量的分工照 `docs/envboard-设计系统.md`：标题栏 40、导航 52、
-//! 页签 40、行 33、表头 28、控件 32、抽屉 480、状态条 28。颜色一律经
+//! 空间与度量的分工照 `docs/envboard-设计系统.md`：标题栏 40、侧栏 200、
+//! 行 36、表头 32、控件 32、抽屉 480、状态条 28。颜色一律经
 //! `tokens.rs`（→ `crates/ui/themes/default.json`），页面里没有 hex；
 //! 状态条的计数一律经 `model`，不手写“8 环境 · 3 运行”这种会漂的字符串。
 //!
@@ -22,7 +22,7 @@ use crate::actions::{self, Ctx};
 use crate::brand;
 use crate::feedback::{Channel, Feedback};
 use crate::live;
-use crate::model::{self, Env};
+use crate::model::{self, Env, Route};
 use crate::pages;
 use crate::prefs::{self, ThemeChoice};
 use crate::service;
@@ -50,27 +50,20 @@ fn stress_rows() -> usize {
         .unwrap_or(0)
 }
 
-/// `NG_PAGE=env|rules|cert|capture`；`rules` / `proxies` 是环境页的子页签，
-/// `capture` 是正式的第三个顶层页（治理批次 2，不再是环境页的二选一）。
+/// `NG_PAGE=env|instances|rules|proxies|upstream|cert|capture`（`env` 为旧口径别名）。
 /// `NG_CAPTURE=1` 等价于 `NG_PAGE=capture`（抓包基线自己一个开关）。
-fn page_from_env() -> usize {
+fn route_from_env() -> Route {
     match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
-        "cert" => 1,
-        "capture" => 2,
-        _ => 0,
+        "rules" => Route::Rules,
+        "proxies" | "upstream" => Route::Proxies,
+        "cert" => Route::Certificate,
+        "capture" => Route::Capture,
+        _ => Route::Instances,
     }
 }
 
 fn capture_from_env() -> bool {
     flag("NG_CAPTURE") || crate::harness_var("NG_PAGE").as_deref() == Some("capture")
-}
-
-fn section_from_env() -> usize {
-    match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
-        "rules" => 1,
-        "proxies" | "upstream" => 2,
-        _ => 0,
-    }
 }
 
 fn selected_from_env(envs: &[Env]) -> Option<String> {
@@ -160,8 +153,7 @@ pub fn App() -> impl IntoElement {
         Vec::new()
     };
     let envs = signal(initial.clone());
-    let page = signal(page_from_env());
-    let section = signal(section_from_env());
+    let route = signal(route_from_env());
     let filter = signal(0usize);
     let search = signal(String::new());
     // 抓包子页：默认关；`NG_CAPTURE`/`NG_PAGE=capture` 时直接落在第一个环境上
@@ -202,10 +194,18 @@ pub fn App() -> impl IntoElement {
             .and_then(prefs::close_to_tray)
             .unwrap_or(true)
     });
+    // 侧栏收起态：golden/压力一律展开（基线口径稳定）；有宿主时读 `ui.json`。
+    let sidebar_collapsed = signal(if synthetic {
+        false
+    } else {
+        service::ui_prefs_file()
+            .and_then(prefs::sidebar_collapsed)
+            .unwrap_or(false)
+    });
 
     let cx = Ctx {
-        page,
-        section,
+        route,
+        sidebar_collapsed,
         envs,
         busy_envs,
         ca_busy,
@@ -345,34 +345,52 @@ pub fn App() -> impl IntoElement {
                     move || env_sync(cx),
                 ))
                 .child(title_bar(cx))
-                .child(app_header(page, cx))
+                // 主体横排：侧栏（单级导航）+ 内容列。抽屉/详情定位在内容列内，
+                // inset 相对内容列（卡片边沿）计算，与旧整窗定位等价。
                 .child(
                     view()
                         .flex_1()
                         .w_full()
-                        .relative()
+                        .flex_row()
                         .overflow_hidden()
-                        .child(when(
-                            move || page.get() == 0,
-                            move || pages::env_page(cx, filter, section, search),
-                        ))
-                        // 抓包是第三个顶层页：`capture_env` 只选「看哪个环境」，不再决定显隐。
-                        .child(when(
-                            move || page.get() == 2,
-                            move || pages::capture::page(cx),
-                        ))
-                        .child(when(move || page.get() == 1, move || pages::cert_page(cx)))
-                        .child(when(
-                            move || page.get() == 0 && cx.drawer.get(),
-                            move || pages::drawer(cx),
-                        ))
-                        // 轻提示：成功路径的一句话，浮在内容之上、状态条之上，3.2 秒自己走。
-                        .child(when(
-                            move || cx.toast.get().is_some(),
-                            move || toast_pill(cx.toast.get().unwrap_or_default()),
-                        )),
+                        .child(sidebar_nav(cx))
+                        .child(
+                            view()
+                                .flex_1()
+                                .relative()
+                                .overflow_hidden()
+                                .child(when(
+                                    move || route.get() == Route::Instances,
+                                    move || pages::instances_page(cx, filter, search),
+                                ))
+                                .child(when(
+                                    move || route.get() == Route::Rules,
+                                    move || pages::rules_page(cx),
+                                ))
+                                .child(when(
+                                    move || route.get() == Route::Proxies,
+                                    move || pages::proxies_page(cx),
+                                ))
+                                .child(when(
+                                    move || route.get() == Route::Capture,
+                                    move || pages::capture::page(cx),
+                                ))
+                                .child(when(
+                                    move || route.get() == Route::Certificate,
+                                    move || pages::cert_page(cx),
+                                ))
+                                .child(when(
+                                    move || route.get() == Route::Instances && cx.drawer.get(),
+                                    move || pages::drawer(cx),
+                                ))
+                                // 轻提示：成功路径的一句话，浮在内容之上、状态条之上，3.2 秒自己走。
+                                .child(when(
+                                    move || cx.toast.get().is_some(),
+                                    move || toast_pill(cx.toast.get().unwrap_or_default()),
+                                )),
+                        ),
                 )
-                .child(status_bar(cx, page))
+                .child(status_bar(cx))
                 // 五个模态走同一个挂载点；返回的是兄弟节点，不套 wrapper，
                 // 遮罩才盖得住状态条（见 `modal_host`）。
                 .children(modal_host(cx))
@@ -549,7 +567,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .bg(t::hover_fill)
                 .child(
                     // 主题名随切随变（V-1）：标题栏报的是“现在是什么外观”，
-                    // 不是启动时是什么外观。入口在顶栏的「设置」上，这条只是回显。
+                    // 不是启动时是什么外观。入口在侧栏的「设置」上，这条只是回显。
                     ui::with_hint(
                         text(move || cx.theme.get().label())
                             .text_size(px(f::CAPTION))
@@ -564,49 +582,115 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
         .child(view().w(px(m::CAPTION_W)))
 }
 
-// ---- 顶栏（主导航） ------------------------------------------------------
+// ---- 侧栏（单级导航） ----------------------------------------------------
+//
+// 五个一级目的地 + 分组标题 + 设置贴底（EB-UI-SIDEBAR-01）。
+// 切换一律走 `actions::go_route`（抓包缺省选环境的副作用收在那里）。
 
-fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
-    let capture_env = cx.capture_env;
+fn sidebar_nav(cx: Ctx) -> impl IntoElement {
+    let route = cx.route;
+    let collapsed = cx.sidebar_collapsed;
+    let icon_only = move || collapsed.get();
     view()
-        .h(px(48.0))
-        .w_full()
-        .px(px(16.0))
-        .flex_row()
-        .items_center()
-        .border_b_1()
+        .w(move || {
+            px(if collapsed.get() {
+                m::SIDEBAR_W_SM
+            } else {
+                m::SIDEBAR_W
+            })
+        })
+        .flex_shrink_0()
+        .flex_col()
+        .px(px(8.0))
+        .pt(px(12.0))
+        .pb(px(8.0))
+        .border_r_1()
         .border_color(t::divider)
         .bg(t::layer)
-        .child(ui::nav_tab(
-            "环境",
-            move || page.get() == 0,
-            move || page.set(0),
+        .child(when(
+            move || !collapsed.get(),
+            move || ui::nav_group_label("环境"),
         ))
-        .child(ui::spacer(2.0))
-        .child(ui::nav_tab(
+        .child(ui::sidebar_item_live(
+            ui::IconKind::Activity,
+            "实例",
+            icon_only,
+            move || route.get() == Route::Instances,
+            move || actions::go_route(cx, Route::Instances),
+        ))
+        .child(ui::vspacer(2.0))
+        .child(ui::sidebar_item_live(
+            ui::IconKind::List,
+            "规则",
+            icon_only,
+            move || route.get() == Route::Rules,
+            move || actions::go_route(cx, Route::Rules),
+        ))
+        .child(ui::vspacer(2.0))
+        .child(ui::sidebar_item_live(
+            ui::IconKind::Network,
+            "上游代理",
+            icon_only,
+            move || route.get() == Route::Proxies,
+            move || actions::go_route(cx, Route::Proxies),
+        ))
+        .child(ui::vspacer(12.0))
+        .child(ui::toned_divider())
+        .child(ui::vspacer(12.0))
+        .child(when(
+            move || !collapsed.get(),
+            move || ui::nav_group_label("工具"),
+        ))
+        .child(ui::sidebar_item_live(
+            ui::IconKind::Search,
             "抓包",
-            move || page.get() == 2,
-            move || {
-                // 顶层页签只负责「看哪个环境」的缺省值；选谁仍由 capture_env 决定。
-                if capture_env.get().is_none() {
-                    capture_env.set(cx.envs.get().first().map(|env| env.name.clone()));
-                }
-                page.set(2);
-            },
+            icon_only,
+            move || route.get() == Route::Capture,
+            move || actions::go_route(cx, Route::Capture),
         ))
-        .child(ui::spacer(2.0))
-        .child(ui::nav_tab(
+        .child(ui::vspacer(2.0))
+        .child(ui::sidebar_item_live(
+            ui::IconKind::Shield,
             "证书",
-            move || page.get() == 1,
-            move || page.set(1),
+            icon_only,
+            move || route.get() == Route::Certificate,
+            move || actions::go_route(cx, Route::Certificate),
         ))
         .child(view().flex_1())
-        // 设置入口放顶栏而不是标题栏：标题栏整条是拖动区，放在那里的按钮会被拖拽吃掉。
-        .child(ui::btn_text_icon(
-            "设置",
-            t::ink_secondary,
+        // 设置贴栏底：原在顶栏右侧，顶栏删除后收进侧栏，不占标题栏拖动区。
+        .child(ui::sidebar_item_live(
             ui::IconKind::Settings,
+            "设置",
+            icon_only,
+            move || cx.settings.get(),
             move || cx.settings.set(true),
+        ))
+        .child(ui::vspacer(2.0))
+        // 展开/收起切换：展开态是「收起」（ChevronLeft），收起态是「展开」
+        // （ChevronRight，仅图标）。切换走 actions::toggle_sidebar（落盘）。
+        .child(when(
+            move || !collapsed.get(),
+            move || {
+                ui::sidebar_item_live(
+                    ui::IconKind::ChevronLeft,
+                    "收起",
+                    icon_only,
+                    || false,
+                    move || actions::toggle_sidebar(cx),
+                )
+            },
+        ))
+        .child(when(
+            move || collapsed.get(),
+            move || {
+                ui::sidebar_item_live(
+                    ui::IconKind::ChevronRight,
+                    "展开",
+                    icon_only,
+                    || false,
+                    move || actions::toggle_sidebar(cx),
+                )
+            },
         ))
 }
 
@@ -618,7 +702,7 @@ fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
 // 错误三层里的第二层就在中段：轮询/写操作失败时它写的是 `code · message`，
 // 常驻、跨页可见，不会因为抽屉打开或滚动被藏起来。
 
-fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
+fn status_bar(cx: Ctx) -> impl IntoElement {
     view()
         .h(px(m::STATUS_H))
         .w_full()
@@ -630,7 +714,7 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .bg(t::layer)
         .child(
             text(move || {
-                if page.get() == 0 {
+                if cx.route.get().is_env_group() {
                     let c = model::counts(&cx.envs.get());
                     format!("{} 环境 · {} 运行 · {} 停止", c.total, c.running, c.stopped)
                 } else {
@@ -648,10 +732,10 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(view().flex_1())
         .child(
             text(move || {
-                if let Some(notice) = cx.feedback.get().active(page.get(), cx.section.get()) {
+                if let Some(notice) = cx.feedback.get().active(cx.route.get()) {
                     return notice.line();
                 }
-                if page.get() == 1 {
+                if cx.route.get() == Route::Certificate {
                     let trusted = cx.ca.get().is_some_and(|ca| ca.trusted());
                     if trusted {
                         "证书已导入当前用户 ROOT 存储"
@@ -666,14 +750,9 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(move || {
-                if cx
-                    .feedback
-                    .get()
-                    .active(page.get(), cx.section.get())
-                    .is_some()
-                {
+                if cx.feedback.get().active(cx.route.get()).is_some() {
                     t::critical()
-                } else if page.get() == 0 {
+                } else if cx.route.get().is_env_group() {
                     t::caution_ink()
                 } else if cx.ca.get().is_some_and(|ca| ca.trusted()) {
                     t::ink_secondary()
@@ -685,7 +764,7 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(view().flex_1())
         .child(
             text(move || {
-                if page.get() == 0 {
+                if cx.route.get().is_env_group() {
                     String::new()
                 } else {
                     cx.ca

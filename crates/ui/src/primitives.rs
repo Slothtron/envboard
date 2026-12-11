@@ -388,70 +388,100 @@ where
     chip_core(label, || None, true, is_sel, on)
 }
 
-/// 页级分段胶囊（Lobe 规格 §3 Tabs 三档之一）：放进轨道容器里用。
-/// 未选透明、悬停中性洗色、按下沉色（`pressed_fill`）；选中走 `selection` 底
-/// + 品牌墨。主导航的下划线归 [`nav_tab`]，面板页签也归下划线——三档不混用。
-pub fn segmented_tab<L, S, O>(label: L, is_sel: S, on: O) -> impl IntoElement
-where
-    L: IntoReactive<SharedString> + 'static,
-    S: Fn() -> bool + Copy + 'static,
-    O: Fn() + Copy + 'static,
-{
-    chip_core(label, || None, false, is_sel, on)
+/// 侧栏分组标题：不可选，只作视觉分区（文字档同 `section_label`）。
+pub fn nav_group_label(label: &'static str) -> impl IntoElement {
+    view().px(px(12.0)).pb(px(6.0)).pt(px(4.0)).child(
+        text(label)
+            .text_size(px(f::CAPTION))
+            .font_family(f::FONT_TEXT)
+            .font_weight(f::W_MEDIUM)
+            .text_color(t::ink_tertiary),
+    )
 }
 
-/// 顶部页签：文字 + 2 pt 下划线（当前页才有）。
+/// 侧栏导航项：左侧 3pt 选中条（与列表行 `row_shell` 同一语言）+ 图标 + 标签。
+/// `icon_only` 为真（侧栏收起态）时只剩居中图标，标签不渲染；读屏名
+/// 始终由 `accessibility_label` 给全称（收起态标签不在屏上也不能丢）。
 ///
-/// 行为（按压、键盘方向键 / Home / End、读屏 tab 角色与选中态）归 NSH 原生
-/// `tabs()` / `tab()`；下划线由本层自绘——原生 indicator 的沿轴宽度被 core
-/// 强制为跟随目标帧宽、且当前不渲染，故不使用 indicator 配置，宽度几何保持
-/// 20pt × 2pt，与旧版一致。
-///
-/// 页面调用面由 app/nsh 持有、本轮不改，拿不到一个共享的 `tabs()` 祖先，因此每个
-/// [`nav_tab`] 内部自带只含一个页签的 `tabs()` 列表；跨页签的 roving 分组留待页面层
-/// 改造（P3）。三档导航里本函数只承载主导航下划线，页级分段 / 面板页签不动。
-pub fn nav_tab<S, O>(label: &'static str, is_sel: S, on: O) -> impl IntoElement
+/// 行为（按压、读屏 tab 角色与选中态）归 NSH 原生 `tabs()` / `tab()`；
+/// 原生 indicator 沿轴渲染仍未接通（见动效清单），左侧条由本层自绘。
+/// 五项须同住一个纵向 `tabs()` 容器才有完整的方向键 roving——但那需要
+/// 页面层交出共享祖先，与旧横向页签同限：每项自带单项容器，方向键
+/// 分组留待探针（侧栏方案 §8 阶段 0 登记）。
+pub fn sidebar_item_live<S, O, C>(
+    icon: crate::atoms::IconKind,
+    label: &'static str,
+    icon_only: C,
+    is_sel: S,
+    on: O,
+) -> impl IntoElement
 where
     S: Fn() -> bool + Copy + 'static,
     O: Fn() + Copy + 'static,
+    C: Fn() -> bool + Copy + 'static,
 {
     base_tabs()
-        .orientation(Some(nsh_core::geometry::Axis::Horizontal))
-        .h(px(m::TAB_H))
-        .px(px(12.0))
-        .flex_col()
-        .items_center()
-        .justify_center()
+        .orientation(Some(nsh_core::geometry::Axis::Vertical))
+        .h(px(m::NAV_ITEM_H))
+        .w_full()
         .child(
             base_tab()
                 .selected(is_sel)
+                .accessibility_label(label)
                 .on_press(on)
                 .h_full()
                 .w_full()
-                .flex_col()
+                .flex_row()
                 .items_center()
-                .justify_center()
-                .child(
-                    text(label)
-                        .text_size(px(f::BODY))
-                        .font_family(f::FONT_TEXT)
-                        .font_weight(f::W_MEDIUM)
-                        .text_color(move || {
-                            if is_sel() {
-                                t::ink()
-                            } else {
-                                t::ink_tertiary()
-                            }
-                        }),
-                )
-                .child(vspacer(6.0))
-                .child(view().w(px(20.0)).h(px(2.0)).rounded(px(1.0)).bg(move || {
+                .rounded(m::radius)
+                .bg(move || {
+                    if is_sel() {
+                        t::selection()
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
+                .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
+                .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
+                .child(view().w(px(3.0)).h_full().bg(move || {
                     if is_sel() {
                         t::brand()
                     } else {
                         AdaptiveColor::TRANSPARENT
                     }
-                })),
+                }))
+                .child(when(move || !icon_only(), move || view().w(px(10.0))))
+                .child(when(icon_only, move || view().flex_1()))
+                .child(crate::atoms::icon(icon, 16.0, move || {
+                    if is_sel() {
+                        t::brand_ink()
+                    } else {
+                        t::ink_tertiary()
+                    }
+                }))
+                .child(when(icon_only, move || view().flex_1()))
+                .child(when(
+                    move || !icon_only(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .child(view().w(px(8.0)))
+                            .child(
+                                text(label)
+                                    .text_size(px(f::BODY))
+                                    .font_family(f::FONT_TEXT)
+                                    .font_weight(f::W_MEDIUM)
+                                    .text_color(move || {
+                                        if is_sel() {
+                                            t::brand_ink()
+                                        } else {
+                                            t::ink_secondary()
+                                        }
+                                    }),
+                            )
+                    },
+                )),
         )
 }
 

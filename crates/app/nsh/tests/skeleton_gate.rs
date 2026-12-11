@@ -70,8 +70,8 @@ fn modal_host_mounts_all_five_dialogs() {
 #[test]
 fn feedback_has_one_selection_exit() {
     assert!(
-        FEEDBACK.contains("pub fn active(&self, page: usize, section: usize)"),
-        "反馈选择必须按 page/section 判，不再用布尔猜页面"
+        FEEDBACK.contains("pub fn active(&self, route: Route)"),
+        "反馈选择必须按 Route 判，不再用布尔猜页面"
     );
     assert!(
         !ACTIONS.contains("inline_notice(&self, on_cert_page: bool)"),
@@ -90,18 +90,26 @@ fn feedback_has_one_selection_exit() {
 }
 
 #[test]
-fn rules_and_proxies_are_subpages_not_modal_hosts() {
+fn rules_and_proxies_are_top_level_routes() {
+    // EB-UI-SIDEBAR-01：规则/代理与实例、抓包、证书平级，由 shell 按 Route
+    // 分发，不再经环境页的子页签中转；编辑器模态仍只走 modal_host。
     assert!(
-        ENV.contains("move || section.get() == 1, move || rules_page(ctx)"),
-        "规则页必须在环境页的子页签里"
+        SHELL.contains("move || route.get() == Route::Rules")
+            && SHELL.contains("move || pages::rules_page(cx)"),
+        "规则必须是侧栏一级目的地"
     );
     assert!(
-        ENV.contains("move || section.get() == 2, move || proxies_page(ctx)"),
-        "上游代理页必须在环境页的子页签里"
+        SHELL.contains("move || route.get() == Route::Proxies")
+            && SHELL.contains("move || pages::proxies_page(cx)"),
+        "上游代理必须是侧栏一级目的地"
     );
     assert!(
-        SHELL.contains("move || page.get() == 2,")
+        !ENV.contains("section.get()"),
+        "实例页不得再按子页签分发规则/代理"
+    );
+    assert!(
+        SHELL.contains("move || route.get() == Route::Capture")
             && SHELL.contains("move || pages::capture::page(cx)"),
-        "抓包必须是顶层页，不再由 capture_env 决定显隐"
+        "抓包必须是一级目的地，不再由 capture_env 决定显隐"
     );
 }

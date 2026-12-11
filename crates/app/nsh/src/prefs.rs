@@ -86,6 +86,23 @@ pub fn set_close_to_tray(path: &Path, on: bool) -> std::io::Result<()> {
     write_key(path, "close_to_tray", serde_json::Value::Bool(on))
 }
 
+/// 读 `sidebar_collapsed`（侧栏收起为图标轨）。缺省展开（`false`）：
+/// 新用户先看到完整导航，收起是主动选择，写盘后跨会话记住。
+pub fn sidebar_collapsed(path: &Path) -> Option<bool> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value.get("sidebar_collapsed")?.as_bool()
+}
+
+/// 写 `sidebar_collapsed`，同样保住其余键。
+pub fn set_sidebar_collapsed(path: &Path, collapsed: bool) -> std::io::Result<()> {
+    write_key(
+        path,
+        "sidebar_collapsed",
+        serde_json::Value::Bool(collapsed),
+    )
+}
+
 fn write_key(path: &Path, key: &str, value: serde_json::Value) -> std::io::Result<()> {
     let _write = WRITE_LOCK.lock().unwrap();
     let mut object = std::fs::read_to_string(path)
@@ -214,5 +231,19 @@ mod tests {
         set_close_to_tray(&path, true).unwrap();
         assert_eq!(theme(&path), Some(ThemeChoice::Light));
         assert_eq!(close_to_tray(&path), Some(true));
+    }
+
+    #[test]
+    fn sidebar_collapsed_round_trips_and_preserves_other_keys() {
+        let dir = temp_dir("sidebar");
+        let path = dir.join("ui.json");
+        assert_eq!(sidebar_collapsed(&path), None, "文件不在时不该猜");
+        set_sidebar_collapsed(&path, true).unwrap();
+        assert_eq!(sidebar_collapsed(&path), Some(true));
+        // 写侧栏键不抹掉主题与托盘键。
+        set_theme(&path, ThemeChoice::Dark).unwrap();
+        set_sidebar_collapsed(&path, false).unwrap();
+        assert_eq!(theme(&path), Some(ThemeChoice::Dark));
+        assert_eq!(sidebar_collapsed(&path), Some(false));
     }
 }

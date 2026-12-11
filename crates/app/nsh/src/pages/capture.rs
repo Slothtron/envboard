@@ -22,6 +22,7 @@ use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
 use crate::actions::{self, Ctx};
+use crate::model::Route;
 use crate::model::body::{Body, CHUNK, Kind, take_prefix};
 use crate::model::capture::{self as cap, Counts, ResFilter, StatusFilter};
 use crate::model::detail::Detail;
@@ -478,7 +479,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         .flex_row()
         .items_center()
         .child(ui::btn_text("← 环境", t::ink_secondary, move || {
-            cap.ctx.page.set(0)
+            actions::go_route(cap.ctx, Route::Instances)
         }))
         .child(ui::spacer(10.0))
         .child(

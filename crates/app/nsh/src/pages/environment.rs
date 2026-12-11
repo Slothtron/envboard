@@ -6,9 +6,6 @@ use envboard_ui::{font as f, metrics as m, tokens as t};
 use crate::actions::{self, Ctx};
 use crate::model::{self, Env, Health};
 
-use super::proxies::proxies_page;
-use super::rules::rules_page;
-
 // ---- 列宽 ----------------------------------------------------------------
 //
 // 归页面而不是设计系统：列宽是这张表的排版决定，换个页面就该换一组数。
@@ -19,28 +16,19 @@ const COL_RULES: f32 = 120.0;
 const COL_LAST: f32 = 150.0;
 const COL_ACTION: f32 = 124.0;
 
-// ---- 环境页 --------------------------------------------------------------
+// ---- 实例页 --------------------------------------------------------------
 
-pub fn env_page(
-    ctx: Ctx,
-    filter: Signal<usize>,
-    section: Signal<usize>,
-    search: Signal<String>,
-) -> impl IntoElement {
-    // 子页签、工具条、行内错误条都在「顶部区」；三个子页共用一个内容窗格。
-    // 根容器与窗格样式只在 `frame` 里定义一次，这里不重写。
+/// 一级目的地「实例」（侧栏）。旧环境页只剩本体：规则/上游代理已升为
+/// 平级目的地，不再经本页分发（EB-UI-SIDEBAR-01）。
+pub fn instances_page(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl IntoElement {
+    // 工具条与行内错误条在「顶部区」；根容器与窗格样式只在 `frame` 里定义一次。
     super::frame::page_frame(
         vec![
-            sub_tabs(section).into_element(),
-            when(
-                move || section.get() == 0,
-                move || toolbar(ctx, filter, search),
-            )
-            .into_element(),
-            // 行内错误条只属于实例页；规则/代理子页的错误在各自内容区里显示，
+            toolbar(ctx, filter, search).into_element(),
+            // 行内错误条只属于实例页；规则/代理页的错误在各自内容区里显示，
             // 两处都画就是双显（治理批次 3）。
             when(
-                move || section.get() == 0 && ctx.inline_notice().is_some(),
+                move || ctx.inline_notice().is_some(),
                 move || {
                     let (_, notice) = ctx.inline_notice().expect("error bar is visible");
                     ui::error_bar(
@@ -52,15 +40,7 @@ pub fn env_page(
             )
             .into_element(),
         ],
-        vec![
-            when(
-                move || section.get() == 0,
-                move || instance_table(ctx, filter, search),
-            )
-            .into_element(),
-            when(move || section.get() == 1, move || rules_page(ctx)).into_element(),
-            when(move || section.get() == 2, move || proxies_page(ctx)).into_element(),
-        ],
+        vec![instance_table(ctx, filter, search).into_element()],
     )
 }
 
@@ -116,44 +96,6 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
             ui::IconKind::Plus,
             move || actions::new_env(ctx),
         ))
-}
-
-/// 页级分段（Lobe 规格 §3 三档导航之一）：与主导航的下划线分开。
-/// 此前两级同为下划线页签，层级在视觉上分不出来。
-fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
-    view()
-        .h(px(m::TAB_H))
-        .w_full()
-        .px(px(16.0))
-        .flex_row()
-        .items_center()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(2.0))
-                .p(px(2.0))
-                .rounded(m::radius)
-                .border_1()
-                .border_color(t::control_stroke)
-                .bg(t::control_fill)
-                .child(ui::segmented_tab(
-                    "实例",
-                    move || section.get() == 0,
-                    move || section.set(0),
-                ))
-                .child(ui::segmented_tab(
-                    "规则",
-                    move || section.get() == 1,
-                    move || section.set(1),
-                ))
-                .child(ui::segmented_tab(
-                    "上游代理",
-                    move || section.get() == 2,
-                    move || section.set(2),
-                )),
-        )
-        .child(view().flex_1())
 }
 
 fn table_head() -> impl IntoElement {
@@ -527,11 +469,11 @@ fn drawer_footer(ctx: Ctx, name: Signal<String>) -> impl IntoElement {
             actions::reallocate_port(ctx, name.get())
         }))
         .child(ui::spacer(8.0))
-        // 行菜单是抓包页的快捷入口：先选好环境，再切到顶层「抓包」页。
+        // 行菜单是抓包页的快捷入口：先选好环境，再切到「抓包」目的地。
         .child(ui::btn_subtle("抓包日志", move || {
             ctx.capture_env.set(Some(name.get()));
             ctx.drawer.set(false);
-            ctx.page.set(2);
+            actions::go_route(ctx, crate::model::Route::Capture);
         }))
         .child(view().flex_1())
         .child(ui::btn_subtle("编辑配置", move || {

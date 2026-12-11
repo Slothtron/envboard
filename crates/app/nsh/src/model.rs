@@ -82,6 +82,34 @@ impl Health {
     }
 }
 
+// ---- 路由 ------------------------------------------------------------------
+
+/// 一级目的地（侧边导航的五项）。取代旧 `page × section` 两个裸 usize：
+/// 实例/规则/上游代理原是环境页子页签，侧边栏迭代后与抓包、证书平级。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Route {
+    #[default]
+    Instances,
+    Rules,
+    Proxies,
+    Capture,
+    Certificate,
+}
+
+impl Route {
+    /// 状态条左段与指纹段的分工：环境组三路显示环境计数，
+    /// 抓包/证书显示 CA 与指纹（与旧 page==0 / page!=0 分工等价）。
+    pub fn is_env_group(self) -> bool {
+        matches!(self, Self::Instances | Self::Rules | Self::Proxies)
+    }
+
+    /// 反馈优先级：只有实例路是「读取错误盖过页面错误」，其余四路
+    /// 页面错误直接对应屏上内容，优先显示（与旧逻辑逐项等价）。
+    pub fn page_error_first(self) -> bool {
+        self != Self::Instances
+    }
+}
+
 /// 列表列与抽屉头都用这一个入口，`width` 由调用方给（列表给列宽，抽屉头给自然宽）。
 pub fn status_cell_for(health: Health, width: f32) -> impl IntoElement {
     let (tone, shape) = health.tone_shape();

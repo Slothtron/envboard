@@ -22,19 +22,6 @@ pub(super) fn page_frame(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElem
     frame(top, body, false)
 }
 
-/// 嵌套子页骨架（规则 / 上游代理挂在环境页的窗格里）：外层已有卡片窗格，
-/// 内层不再套卡片边距与底色，只留「工具条 + 内容」两段竖排，避免卡片套卡片。
-pub(super) fn page_frame_flat(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElement {
-    view()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .flex_col()
-        .children(top)
-        .child(view().flex_1().w_full().overflow_hidden().children(body))
-        .into_element()
-}
-
 fn frame(top: Vec<AnyElement>, body: Vec<AnyElement>, relative: bool) -> AnyElement {
     // 内容窗格是卡片：四周留 `PAGE_GAP`，底色透出窗口的 `page` 灰，
     // 靠一圈卡片描边与底色拉开层级（不再靠全文铺同一只色硬撑）。

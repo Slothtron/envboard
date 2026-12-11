@@ -18,16 +18,16 @@ const COL_PROXY_ENDPOINT: f32 = 210.0;
 const COL_PROXY_AUTH: f32 = 70.0;
 const COL_PROXY_ACTION: f32 = 110.0;
 
-pub(super) fn proxies_page(ctx: Ctx) -> impl IntoElement {
+pub fn proxies_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
     // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
     if matches!(ctx.proxies.get_untracked(), ProxiesState::Idle) {
         actions::refresh_proxies(ctx);
     }
 
-    // 本页嵌在环境页卡片窗格里，用 flat 骨架（不套第二层卡片）；
+    // 一级目的地：常规卡片骨架（不再嵌在环境页窗格里）。
     // 编辑器模态由 shell 的 modal_host 挂载。
-    super::frame::page_frame_flat(
+    super::frame::page_frame(
         vec![proxies_toolbar(ctx, search).into_element()],
         vec![proxies_body(ctx, search).into_element()],
     )
@@ -40,9 +40,6 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .border_b_1()
-        .border_color(t::divider)
-        .bg(t::page)
         .child(ui::search_input(
             "搜索代理名称、主机、端口或引用环境",
             search,

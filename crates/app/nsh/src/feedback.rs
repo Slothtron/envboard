@@ -5,6 +5,8 @@
 
 use envboard_engine::Error;
 
+use crate::model::Route;
+
 /// 错误来自哪条通道。通道同时是清除权限：成功只能清自己的错误。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
@@ -76,14 +78,15 @@ impl Feedback {
 
     /// 状态条中段当前该显示哪条。页面错误只盖过同一屏的读取错误；
     /// 宿主连接故障始终优先，写错误最后，避免普通写入失败伪装成断连。
-    pub fn active(&self, page: usize, section: usize) -> Option<&Notice> {
-        self.active_channel(page, section).map(|(_, notice)| notice)
+    pub fn active(&self, route: Route) -> Option<&Notice> {
+        self.active_channel(route).map(|(_, notice)| notice)
     }
 
-    /// `page`/`section` 决定谁盖过谁：证书与抓包页、以及规则/代理子页的页面错误
-    /// 直接对应屏上内容，比环境列表的读取错误更该先显示；环境实例页反过来。
-    pub fn active_channel(&self, page: usize, section: usize) -> Option<(Channel, &Notice)> {
-        let page_error_first = page != 0 || section != 0;
+    /// `route` 决定谁盖过谁：证书与抓包、以及规则/代理页的页面错误
+    /// 直接对应屏上内容，比环境列表的读取错误更该先显示；实例页反过来
+    /// （见 `Route::page_error_first`，与旧 page×section 逐项等价）。
+    pub fn active_channel(&self, route: Route) -> Option<(Channel, &Notice)> {
+        let page_error_first = route.page_error_first();
         let scoped = if page_error_first {
             self.page
                 .as_ref()
@@ -122,14 +125,14 @@ mod tests {
         assert!(feedback.connection.is_none());
         assert!(
             feedback
-                .active(0, 0)
+                .active(Route::Instances)
                 .is_some_and(|notice| notice.title == "操作未生效")
         );
 
         feedback.set(Channel::Connection, "宿主启动失败", error(None));
         assert!(
             feedback
-                .active(0, 0)
+                .active(Route::Instances)
                 .is_some_and(|notice| notice.title == "宿主启动失败")
         );
     }
@@ -142,7 +145,7 @@ mod tests {
         feedback.clear(Channel::Read);
         assert!(feedback.read.is_none());
         assert_eq!(
-            feedback.active(0, 0).map(|notice| notice.title),
+            feedback.active(Route::Instances).map(|notice| notice.title),
             Some("操作未生效")
         );
     }
@@ -203,7 +206,47 @@ mod tests {
             Error::internal_error("启动失败：回传通道已断开"),
         );
         assert!(feedback.connection.is_none());
-        assert_eq!(feedback.active(0, 0).unwrap().title, "操作未生效");
+        assert_eq!(
+            feedback.active(Route::Instances).unwrap().title,
+            "操作未生效"
+        );
+    }
+
+    #[test]
+    fn route_decides_read_vs_page_priority() {
+        // 侧栏迁移（EB-UI-SIDEBAR-01）：五路优先级与旧 page×section 等价——
+        // 实例路读取盖页面，其余四路页面盖读取。
+        let mut feedback = Feedback::default();
+        feedback.set(Channel::Read, "读取失败", error(None));
+        feedback.set(Channel::Page, "页面失败", error(None));
+        assert_eq!(feedback.active(Route::Instances).unwrap().title, "读取失败");
+        for route in [
+            Route::Rules,
+            Route::Proxies,
+            Route::Capture,
+            Route::Certificate,
+        ] {
+            assert_eq!(
+                feedback.active(route).unwrap().title,
+                "页面失败",
+                "{route:?}"
+            );
+        }
+        // 连接故障在任一路都最高。
+        feedback.set(Channel::Connection, "宿主启动失败", error(None));
+        for route in [
+            Route::Instances,
+            Route::Rules,
+            Route::Proxies,
+            Route::Capture,
+            Route::Certificate,
+        ] {
+            assert_eq!(
+                feedback.active(route).unwrap().title,
+                "宿主启动失败",
+                "{route:?}"
+            );
+        }
     }
 
     #[test]
