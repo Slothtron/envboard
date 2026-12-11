@@ -101,14 +101,7 @@ fn initial_theme(synthetic: bool) -> ThemeChoice {
         .unwrap_or(ThemeChoice::System)
 }
 
-/// 标题栏右侧那行内核版本：有宿主报真的，没有就留 M1 起的那个占位字面
-/// （golden 是按它拍的，换它等于重拍基线）。
-fn core_line() -> String {
-    match service::core_version() {
-        Some((_, version)) => format!("core {version}"),
-        None => "core 0.1.0".to_owned(),
-    }
-}
+// 内核版本只在设置「关于」页显示：标题栏不再常驻叙述实现细节。
 
 /// 一次轮询：快照（账本代次 + 全量）。代次没变就不动信号 —— 800ms 一拍的
 /// `Signal::set` 会白跑一轮 diff，列表虽然一样也会闪一下。
@@ -509,13 +502,6 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .text_color(t::ink_tertiary),
         )
         .child(view().flex_1())
-        .child(
-            text(core_line())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink_tertiary),
-        )
-        .child(ui::spacer(12.0))
         // 连接状态：轮询失败时这里立刻变橙并换字，不用等状态条被看见。
         .child(
             view()
@@ -607,13 +593,6 @@ fn app_header(page: Signal<usize>, cx: Ctx) -> impl IntoElement {
             move || page.set(1),
         ))
         .child(view().flex_1())
-        .child(
-            text("进程内直调 AdminService · 无 IPC 通道")
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
-        )
-        .child(ui::spacer(10.0))
         // 设置入口放顶栏而不是标题栏：标题栏整条是拖动区，放在那里的按钮会被拖拽吃掉。
         .child(ui::btn_text("设置", t::ink_secondary, move || {
             cx.settings.set(true)
@@ -696,7 +675,7 @@ fn status_bar(cx: Ctx, page: Signal<usize>) -> impl IntoElement {
         .child(
             text(move || {
                 if page.get() == 0 {
-                    "进程内数据面 · 无监听端口".to_owned()
+                    String::new()
                 } else {
                     cx.ca
                         .get()

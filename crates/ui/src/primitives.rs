@@ -14,7 +14,9 @@ use crate::{font as f, metrics as m, tokens as t};
 
 // 按钮 / 搜索框的唯一实现住在 `forms`；这里再导出一次，页面沿用 `primitives as ui`
 // 的别名即可，不必为一次改名改掉每个页面的 import。再导出不是第二份样式。
-pub use crate::forms::{ButtonVariant, button, button_with_ink, search_input};
+pub use crate::forms::{
+    ButtonVariant, button, button_with_ink, readonly_multiline_input, search_input,
+};
 
 // ---- 语气与形状 ----------------------------------------------------------
 
@@ -323,7 +325,7 @@ where
         .px(px(12.0))
         .flex_row()
         .items_center()
-        .rounded(px(m::RADIUS))
+        .rounded(m::radius)
         .border_1()
         .border_color(move || {
             if is_sel() {
@@ -381,7 +383,7 @@ where
         .px(px(12.0))
         .flex_row()
         .items_center()
-        .rounded(px(m::RADIUS))
+        .rounded(m::radius)
         .border_1()
         .border_color(move || {
             if is_sel() {
@@ -624,7 +626,7 @@ where
         .mx(px(16.0))
         .my(px(8.0))
         .flex_row()
-        .rounded(px(m::RADIUS))
+        .rounded(m::radius)
         .border_1()
         .border_color(t::control_stroke)
         .bg(t::control_fill)
@@ -719,6 +721,10 @@ where
                     .rounded(px(m::OVERLAY_RADIUS))
                     .border_1()
                     .border_color(t::card_stroke)
+                    // B4 三档阴影：Modal 走 `shadow_md`（规格 §2），与 Select 的
+                    // `shadow_sm` 同色源；此前只落位未接线，弹窗边缘只剩一条发丝线。
+                    .shadow_md()
+                    .shadow_color(t::shadow_tint())
                     .overflow_hidden()
                     .child(
                         view()

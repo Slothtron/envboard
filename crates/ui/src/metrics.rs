@@ -61,15 +61,24 @@ pub const TITLE_BAR_H: f32 = 40.0;
 /// 平台标题栏右侧三个系统按钮的总宽（40 × 3）。
 pub const CAPTION_W: f32 = 40.0 * 3.0;
 
-/// 控件圆角遗留值。圆角唯一真值已迁到主题 `cssVars.theme.radius`（6px）；
-/// 此常量是 P0 遗留，待 P1 控件改读主题半径后移除（见 EB-DESIGN-004 B3）。
-pub const RADIUS: f32 = 4.0;
+// 控件圆角没有 Rust 侧常量：唯一真值在主题 `cssVars.theme.radius`，
+// 经本文件的 `radius()` 取（原 P0 遗留的 4px 常量已删，白名单只剩浮层覆盖）。
+// 放在这里而不是 `tokens`：圆角是几何不是颜色，`tokens` 的取色函数与
+// 33 个语义角色一一对应，不能混入非颜色的取口。
+use nsh_base::theme;
+use nsh_core::element::Length;
+
+/// 控件圆角的唯一取口：读主题的 `radius`（6px），随浅/深主题一起换。
+pub fn radius() -> Length {
+    Length::from(theme().radius)
+}
 
 /// 显式偏离白名单：Modal / Drawer 的 8px 覆盖。圆角真值是主题
 /// `cssVars.theme.radius`（6px），本常量只服务这两处显式覆盖，不得再扩散。
 pub const OVERLAY_RADIUS: f32 = 8.0;
 
-// 阴影三档映射（B4，P0 只落位、暂不接组件）：
+// 阴影三档映射（B4）：Select 弹层已接 `shadow_sm`，Modal / Drawer /
+// 详情面板已接 `shadow_md`，调用点统一配 `shadow_color(t::shadow_tint())`。
 // - Tooltip：`shadow_xs`；
 // - Popover / Menu / Select 弹层：`shadow_sm`；
 // - Modal / Drawer / Toast：`shadow_md`。

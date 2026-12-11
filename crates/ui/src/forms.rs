@@ -211,6 +211,19 @@ where
         .max_h(px(m::MULTILINE_MAX_H))
 }
 
+/// 只读多行口（抓包详情正文回显）：原生 `multiline` + `readonly` + `scrollbar`，
+/// 样式与可编辑多行共用 `input_base` 一份；高度由调用方链式钉死，这里不设
+/// min/max 高，免得和详情面板的固定高度打架。
+pub fn readonly_multiline_input<V>(value: V) -> Input
+where
+    V: IntoReactive<String> + 'static,
+{
+    input_base(value, |_| {}, String::new())
+        .multiline(true)
+        .readonly(true)
+        .scrollbar(true)
+}
+
 /// 密码 / 凭据输入框，复用 NSH 原生 `masked`；值仍由调用方拥有。
 pub fn masked_input<V, O, P>(value: V, on_change: O, placeholder: P) -> Input
 where
@@ -302,7 +315,7 @@ where
         .item_style(|s| {
             s.px(px(12.0))
                 .py(px(8.0))
-                .rounded(px(m::RADIUS))
+                .rounded(m::radius)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
                 .text_color(t::ink)

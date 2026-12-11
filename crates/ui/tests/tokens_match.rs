@@ -96,9 +96,9 @@ const CONTROL_KEYS: [&str; 18] = [
 ];
 
 /// Rust 侧允许保留的圆角常量白名单：`OVERLAY_RADIUS` 是 Modal / Drawer 的 8px
-/// 显式覆盖（唯一允许偏离主题真值的地方）；`RADIUS` 是 P0 遗留的控件圆角，
-/// 待 P1 控件接主题 `radius` 后移除。
-const RADIUS_WHITELIST: [&str; 2] = ["RADIUS", "OVERLAY_RADIUS"];
+/// 显式覆盖（唯一允许偏离主题真值的地方）。控件圆角只认主题真值，
+/// 经 `tokens::radius()` 取（原 P0 遗留常量 `RADIUS` 已删）。
+const RADIUS_WHITELIST: [&str; 1] = ["OVERLAY_RADIUS"];
 
 /// 唯一保留原名的自有角色：nsh-base `Theme::selection()` 按名字读 `selection`
 /// 键（`nsh-base-0.9.0/src/theme.rs:259`，缺失回落 `primary` 22%），原生选择
@@ -178,7 +178,12 @@ fn each_appearance_has_exactly_51_keys() {
 #[test]
 fn every_token_and_metric_reference_is_declared() {
     let token_fns = declared(TOKENS, "pub fn ");
-    let metric_consts = declared(METRICS, "pub const ");
+    // 度量侧除了常量还有 `radius()` 这一个取口函数（值在主题里、不在 Rust 侧）：
+    // 两类声明都算已声明，`m::radius` 引用才能被对账。
+    let metric_consts: BTreeSet<String> = declared(METRICS, "pub const ")
+        .union(&declared(METRICS, "pub fn "))
+        .cloned()
+        .collect();
     assert_eq!(token_fns.len(), 33, "取色函数应有 33 个");
     assert!(!metric_consts.is_empty(), "metrics.rs 解析失效了");
 

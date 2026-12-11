@@ -1084,6 +1084,9 @@ fn detail_panel(cap: Cap) -> AnyElement {
         .border_1()
         .border_color(t::card_stroke)
         .rounded(px(m::OVERLAY_RADIUS))
+        // 与环境抽屉同一档：详情面板是浮层，阴影标示它压在列表之上。
+        .shadow_md()
+        .shadow_color(t::shadow_tint())
         .overflow_hidden()
         .child(detail_head(cap))
         .child(when(
@@ -1176,7 +1179,7 @@ fn skeleton_body() -> impl IntoElement {
         view()
             .w(px(width))
             .h(px(height))
-            .rounded(px(m::RADIUS))
+            .rounded(m::radius)
             .bg(t::divider)
     };
     view()
@@ -1201,7 +1204,7 @@ fn skeleton_body() -> impl IntoElement {
             view()
                 .w_full()
                 .h(px(200.0))
-                .rounded(px(m::RADIUS))
+                .rounded(m::radius)
                 .bg(t::control_fill),
         )
 }
@@ -1511,22 +1514,14 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
         .child(ui::vspacer(8.0))
         .child(body_note(body, prettyable))
         .child(
-            nsh_base::input()
-                .multiline(true)
-                .readonly(true)
-                .scrollbar(true)
-                .value(move || detail_view(cap, |v| v.rendered(request)).unwrap_or_default())
-                .h(px(240.0))
-                .w_full()
-                .px(px(10.0))
-                .py(px(8.0))
-                .border_1()
-                .border_color(t::control_stroke)
-                .rounded(px(m::RADIUS))
-                .bg(t::control_fill)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink),
+            ui::readonly_multiline_input(move || {
+                detail_view(cap, |v| v.rendered(request)).unwrap_or_default()
+            })
+            .h(px(240.0))
+            .w_full()
+            .px(px(10.0))
+            .py(px(8.0))
+            .font_family(f::FONT_MONO),
         )
         .child(when(
             move || detail_view(cap, |v| v.remaining(request) > 0).unwrap_or(false),

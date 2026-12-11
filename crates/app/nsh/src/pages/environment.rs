@@ -139,13 +139,6 @@ fn sub_tabs(section: Signal<usize>) -> impl IntoElement {
             move || section.set(2),
         ))
         .child(view().flex_1())
-        .child(
-            text("按名称排序 · 端口自动分配 · 单实例")
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
-        )
-        .child(ui::spacer(16.0))
 }
 
 fn table_head() -> impl IntoElement {
@@ -394,6 +387,10 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
         .border_1()
         .border_color(t::card_stroke)
         .rounded(px(m::OVERLAY_RADIUS))
+        // 抽屉是浮层（规格 §2 的 Drawer 走 `shadow_md`）：此前与页面同色仅靠
+        // 一条发丝线分隔，盖住的列表列看起来像被截断。
+        .shadow_md()
+        .shadow_color(t::shadow_tint())
         .overflow_hidden()
         .child(drawer_head(e.name.clone(), e.health, open))
         .child(
@@ -461,7 +458,7 @@ fn drawer_body(e: &Env) -> impl IntoElement {
             view()
                 .w_full()
                 .p(px(10.0))
-                .rounded(px(m::RADIUS))
+                .rounded(m::radius)
                 .border_1()
                 .border_color(t::control_stroke)
                 .bg(t::card)
