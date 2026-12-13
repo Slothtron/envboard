@@ -33,9 +33,13 @@ pub struct EngineSpec {
     pub rules_text: Option<String>,
     /// 规则文本的来源文件名（仅展示：日志与状态视图里说明规则绑到哪份账本）。
     pub rules_source: Option<PathBuf>,
-    /// 日志线出口。None = 丢弃。
+    /// 日志线出口。None = 丢弃。**启动期字段**：仅首次 `start` 生效，
+    /// 实例级注入（`Shared`）；`apply` 热更忽略此值的新旧——apply 换的
+    /// 是配置快照，不接管写者（每次 apply 重新下发也不会换写者）。
     pub log: Option<Arc<dyn LineWriter>>,
     /// 请求轨迹出口（`trajectories/<env>.jsonl`）。None = 不记轨迹。
+    /// **启动期字段**：仅首次 `start` 建 recorder 槽位时生效（与泵同
+    /// 寿命）；`apply` 后更换此值被忽略。
     pub trajectory: Option<Arc<dyn LineWriter>>,
     /// 抓包开关（运行期观测旋钮；不进 config_hash —— 与 log 同一性质）。
     pub capture: bool,
@@ -234,3 +238,4 @@ pub trait ProxyEngine: Send + Sync {
         false
     }
 }
+

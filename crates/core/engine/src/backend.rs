@@ -32,12 +32,20 @@ struct Entry {
     /// 报告如实说 failed —— 与真线程死亡后的可观察形态一致。
     engine: Option<EngineInstance>,
     pump: Arc<BoundedLinePump>,
-    trajectory_pump: Option<Arc<BoundedLinePump>>,
     /// 最近一次成功装配的 spec 回执（start 与 apply 更新）。
     receipt: Mutex<String>,
     injected: Option<String>,
     /// stop 正在同步等待线程退出；这期间禁止第二次 stop 抢走实例。
     stopping: bool,
+}
+
+/// 轨迹记录器槽位：recorder 与泵**同寿命**（跨 stop/start 复用）。
+/// 泵若 per-Entry 新建，recorder 会仍写旧泵、丢弃计数读新泵，双错。
+struct RecorderSlot {
+    recorder: Arc<TrajectoryRecorder>,
+    session_id: u64,
+    /// 与 recorder 同寿命；None = 不记轨迹。
+    pump: Option<Arc<BoundedLinePump>>,
 }
 
 impl Entry {
@@ -61,7 +69,7 @@ pub struct EngineBackend {
     starts: tokio::sync::Mutex<()>,
     /// 轨迹记录器与会话 id，**独立于 entries 的生命周期**：stop 移除 Entry 后
     /// 再 start，seq/request_id 仍要续着上一次的走（否则轨迹文件断档）。
-    recorders: Mutex<BTreeMap<String, (Arc<TrajectoryRecorder>, u64)>>,
+    recorders: Mutex<BTreeMap<String, RecorderSlot>>,
     /// 抓包入队通知（S3）。注册晚于实例启动时，下一次 start 才带上——如实，不追认。
     capture_notify: Mutex<Option<crate::capture::CaptureWatch>>,
 }
@@ -125,6 +133,18 @@ impl EngineBackend {
         Ok(())
     }
 
+    /// 轨迹丢弃数从 RecorderSlot 的泵读（与 recorder 同寿命、真实投递源）；
+    /// 查不到槽位或泵为 None（不记轨迹）回 0。
+    fn trajectory_drops(&self, env: &str) -> u64 {
+        self.recorders
+            .lock()
+            .unwrap()
+            .get(env)
+            .and_then(|slot| slot.pump.as_ref())
+            .map(|pump| pump.dropped())
+            .unwrap_or(0)
+    }
+
     /// 把后端级通知绑到一个环境上：引擎实例不知道自己是哪个环境（v2 纪律），
     /// 环境名在此刻闭包进去。
     fn notify_for(&self, env: &str) -> Option<crate::capture::CaptureNotify> {
@@ -138,9 +158,10 @@ impl EngineBackend {
 
 fn spec_to_config(
     spec: &EngineSpec,
-    log: Option<Arc<dyn LineWriter>>,
     capture_notify: Option<crate::capture::CaptureNotify>,
 ) -> EngineConfig {
+    // 日志/轨迹写者不在此：log 是启动期实例级字段（Shared），trajectory
+    // 泵随 RecorderSlot 同寿命；apply 经此函数换快照，永不接管写者。
     EngineConfig {
         listen: spec.listen,
         insecure_hosts: spec.insecure_hosts.clone(),
@@ -150,8 +171,6 @@ fn spec_to_config(
         upstream: spec.upstream.clone(),
         rules_text: spec.rules_text.clone(),
         max_buffered_body: None,
-        log_writer: log,
-        trajectory_writer: spec.trajectory.clone(),
         capture: spec.capture,
         capture_budget: spec.capture_budget,
         capture_notify,
@@ -191,29 +210,36 @@ impl ProxyEngine for EngineBackend {
             .clone()
             .unwrap_or_else(|| Arc::new(crate::NullLineWriter));
         let pump = BoundedLinePump::start(sink);
-        let trajectory_pump = spec.trajectory.clone().map(BoundedLinePump::start);
-        // recorder 与会话 id 跨 stop/start 复用（轨迹 seq 连续性）；抓包会话
-        // 则随本次实例全新开始。
+        // recorder、会话 id 与轨迹泵同寿命跨 stop/start 复用（轨迹 seq
+        // 连续性 + drops 读数同源）；抓包会话则随本次实例全新开始。
+        // 泵只在此首次建槽时创建：recorder 持泵的 BusWriter（try_send
+        // 投递、不回传背压），而非裸写者直连数据面。
         let (recorder, session_id) = {
             let mut recorders = self.recorders.lock().unwrap();
             let slot = recorders.entry(env.clone()).or_insert_with(|| {
-                (
-                    Arc::new(TrajectoryRecorder::start(
-                        spec.trajectory
-                            .clone()
-                            .unwrap_or_else(|| Arc::new(crate::NullLineWriter)),
-                    )),
-                    1,
-                )
+                let pump = spec.trajectory.clone().map(BoundedLinePump::start);
+                let writer: Arc<dyn LineWriter> = match &pump {
+                    Some(pump) => pump.writer(),
+                    None => Arc::new(crate::NullLineWriter),
+                };
+                RecorderSlot {
+                    recorder: Arc::new(TrajectoryRecorder::start(writer)),
+                    session_id: 1,
+                    pump,
+                }
             });
-            let session_id = slot.1;
-            slot.1 += 1;
-            (slot.0.clone(), session_id)
+            let session_id = slot.session_id;
+            slot.session_id += 1;
+            (slot.recorder.clone(), session_id)
         };
         let engine = EngineInstance::start(
-            spec_to_config(&spec, Some(pump.writer()), self.notify_for(&env)),
+            spec_to_config(
+                &spec,
+                self.notify_for(&env),
+            ),
             self.ca.clone(),
             recorder,
+            pump.writer(),
             session_id,
         )?;
         let handle = EngineHandle {
@@ -233,7 +259,6 @@ impl ProxyEngine for EngineBackend {
             Entry {
                 engine: Some(engine),
                 pump,
-                trajectory_pump,
                 receipt: Mutex::new(receipt),
                 injected: None,
                 stopping: false,
@@ -254,7 +279,10 @@ impl ProxyEngine for EngineBackend {
         // EngineInstance::apply_config 不持簿记锁、不做 I/O。
         let engine = entry.live_engine()?;
         // 热更新也要带上通知钩子：否则改一次规则就把「有新行」的提醒弄丢了。
-        engine.apply_config(spec_to_config(&spec, None, self.notify_for(&handle.env)))?;
+        engine.apply_config(spec_to_config(
+            &spec,
+            self.notify_for(&handle.env),
+        ))?;
         let receipt = receipt_of(&spec);
         *entry.receipt.lock().unwrap() = receipt.clone();
         Ok(receipt)
@@ -369,11 +397,7 @@ impl ProxyEngine for EngineBackend {
                     epoch: status.epoch,
                     last_error: status.last_error,
                     log_drops: entry.pump.dropped(),
-                    trajectory_drops: entry
-                        .trajectory_pump
-                        .as_ref()
-                        .map(|pump| pump.dropped())
-                        .unwrap_or(0),
+                    trajectory_drops: self.trajectory_drops(&handle.env),
                 }
             }
             None => EngineReport {
@@ -387,11 +411,7 @@ impl ProxyEngine for EngineBackend {
                 epoch: 0,
                 last_error: entry.injected.clone(),
                 log_drops: entry.pump.dropped(),
-                trajectory_drops: entry
-                    .trajectory_pump
-                    .as_ref()
-                    .map(|pump| pump.dropped())
-                    .unwrap_or(0),
+                trajectory_drops: self.trajectory_drops(&handle.env),
             },
         }
     }
@@ -430,6 +450,7 @@ mod tests {
             capture_budget: 0,
         }
     }
+
 
     /// 超时不移除 Entry、不把状态改成 stopped；重试才真正收尾。
     #[tokio::test]

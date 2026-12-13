@@ -9,7 +9,6 @@
 //! 第二份默认值）；引擎只增加"编译"这一步：解析规则文本、校验凭据成对。
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -19,7 +18,6 @@ use crate::{Error, ErrorCode, UpstreamSpec};
 
 use crate::hosts;
 use crate::http::MAX_BODY_BYTES;
-use crate::ports::{LineWriter, NullLineWriter};
 
 /// 引擎实例的完整输入（环境的外部字段 + 进程内的装配素材）。无环境名 ——
 /// 实例不知道自己是哪个环境，这条 v2 纪律保留：环境身份只属于管理面。
@@ -38,10 +36,6 @@ pub struct EngineConfig {
     pub rules_text: Option<String>,
     /// 缓冲体上限的显式值（None = 引擎默认 MAX_BODY_BYTES）。
     pub max_buffered_body: Option<usize>,
-    /// 日志出口。请求终局日志与引擎 WARN 共用；None = 丢弃（NullLineWriter）。
-    pub log_writer: Option<Arc<dyn LineWriter>>,
-    /// 轨迹出口（`trajectories/<env>.jsonl`）；None = 不记轨迹。
-    pub trajectory_writer: Option<Arc<dyn LineWriter>>,
     /// 抓包开关（只控记录：关 = 停止记录新请求，不清空已有记录）。
     pub capture: bool,
     /// 抓包缓冲字节预算（0 = 默认 256 MiB）。
@@ -62,8 +56,6 @@ impl Default for EngineConfig {
             upstream: None,
             rules_text: None,
             max_buffered_body: None,
-            log_writer: None,
-            trajectory_writer: None,
             capture: false,
             capture_budget: 0,
             capture_notify: None,
@@ -83,7 +75,6 @@ pub struct CompiledConfig {
     pub capture: bool,
     /// hosts 规则查找表（connect 路径直调改写）。
     pub rules: BTreeMap<String, String>,
-    pub log_writer: Arc<dyn LineWriter>,
     pub max_buffered_body: usize,
     /// 凭据对；None = 不启用鉴权。secret 只在比对时读取。
     auth: Option<(String, Vec<u8>)>,
@@ -181,11 +172,6 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
                 .to_string(),
         ));
     }
-    let log_writer = config
-        .log_writer
-        .clone()
-        .unwrap_or_else(|| Arc::new(NullLineWriter));
-
     #[derive(Serialize)]
     struct HashUpstream<'a> {
         host: &'a str,
@@ -229,7 +215,6 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         )
     })?;
     let config_hash = sha256::hex(&canonical);
-
     Ok(CompiledConfig {
         listen: config.listen,
         insecure_hosts: config.insecure_hosts.clone(),
@@ -237,7 +222,6 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         upstream: config.upstream.clone(),
         capture: config.capture,
         rules,
-        log_writer,
         max_buffered_body,
         auth,
         config_hash,

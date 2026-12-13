@@ -142,7 +142,14 @@ async fn start_engine(cfg: EngineConfig, ca: Arc<SharedCa>) -> EngineInstance {
     let recorder = std::sync::Arc::new(envboard_engine::trajectory::TrajectoryRecorder::start(
         std::sync::Arc::new(envboard_engine::NullLineWriter),
     ));
-    let engine = EngineInstance::start(cfg, CaStore::new(ca), recorder, 1).unwrap();
+    let engine = EngineInstance::start(
+        cfg,
+        CaStore::new(ca),
+        recorder,
+        std::sync::Arc::new(envboard_engine::NullLineWriter),
+        1,
+    )
+    .unwrap();
     let status = engine.wait_until_settled(Duration::from_secs(5));
     assert_eq!(
         status.state,
@@ -418,6 +425,7 @@ async fn port_conflict_is_detected_without_try_bind() {
         localhost_config(proxy),
         CaStore::new(ca.clone()),
         recorder,
+        std::sync::Arc::new(envboard_engine::NullLineWriter),
         1,
     )
     .unwrap();

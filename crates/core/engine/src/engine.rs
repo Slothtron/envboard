@@ -33,6 +33,7 @@ use crate::auth;
 use crate::config::{self, CompiledConfig, EngineConfig};
 use crate::hosts;
 use crate::http::{self, HttpError, Message};
+use crate::ports::LineWriter;
 use crate::request_log::LogRecord;
 use crate::target::{ConnectTarget, ProxyAuth, ProxySpec, TlsPolicy};
 use crate::tls;
@@ -150,6 +151,8 @@ impl AsyncWrite for Upstream {
 
 pub(crate) struct Shared {
     configs: ArcSwap<CompiledConfig>,
+    /// 请求日志出口（实例级、启动期注入；apply 热更不接管，杜绝静默丢日志）。
+    log_writer: Arc<dyn LineWriter>,
     /// 请求轨迹记录器（backend Entry 持有并跨重启复用；实例只是借用）。
     trajectory: Arc<crate::trajectory::TrajectoryRecorder>,
     /// 抓包会话缓冲（实例生命周期；停止/重启即消失）。
@@ -177,6 +180,7 @@ impl EngineInstance {
         config: EngineConfig,
         ca: crate::ca::CaStore,
         recorder: Arc<crate::trajectory::TrajectoryRecorder>,
+        log_writer: Arc<dyn LineWriter>,
         capture_session_id: u64,
     ) -> Result<Self, Error> {
         let compiled = config::compile(&config)?;
@@ -185,6 +189,7 @@ impl EngineInstance {
         let (shutdown, _) = watch::channel(false);
         let shared = Arc::new(Shared {
             configs: ArcSwap::from_pointee(compiled),
+            log_writer,
             trajectory: recorder,
             capture: crate::capture::CaptureBuffer::new(
                 capture_session_id,
@@ -730,6 +735,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
     if let Err(reason) = hosts::apply(&cfg.rules, &mut target) {
         return fail(
             cfg,
+            &shared.log_writer,
             io,
             &shared.trajectory,
             request_id,
@@ -805,6 +811,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
         Err(fault) => {
             return fail(
                 cfg,
+                &shared.log_writer,
                 io,
                 &shared.trajectory,
                 request_id,
@@ -862,6 +869,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
         Err(fault) => {
             return fail(
                 cfg,
+                &shared.log_writer,
                 io,
                 &shared.trajectory,
                 request_id,
@@ -881,6 +889,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
             // 帧要跟着走）。这里只补终局记录。
             record(
                 cfg,
+                &shared.log_writer,
                 &shared.trajectory,
                 request_id,
                 started_ms,
@@ -962,6 +971,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
             }
             record(
                 cfg,
+                &shared.log_writer,
                 &shared.trajectory,
                 request_id,
                 started_ms,
@@ -982,7 +992,8 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
 
 #[allow(clippy::too_many_arguments)]
 fn record(
-    cfg: &CompiledConfig,
+    _cfg: &CompiledConfig,
+    log_writer: &Arc<dyn LineWriter>,
     trajectory: &Arc<crate::trajectory::TrajectoryRecorder>,
     request_id: u64,
     timestamp: u64,
@@ -1009,7 +1020,7 @@ fn record(
         insecure: matches!(target.tls_policy, TlsPolicy::Insecure),
         error: None,
     };
-    event.emit(&cfg.log_writer);
+    event.emit(log_writer);
     {
         let recorder = trajectory;
         recorder.record(DataEvent::RequestEnd {
@@ -1022,7 +1033,8 @@ fn record(
 
 #[allow(clippy::too_many_arguments)]
 async fn fail<W: AsyncRead + AsyncWrite + Unpin>(
-    cfg: &CompiledConfig,
+    _cfg: &CompiledConfig,
+    log_writer: &Arc<dyn LineWriter>,
     io: &mut BufReader<W>,
     trajectory: &Arc<crate::trajectory::TrajectoryRecorder>,
     request_id: u64,
@@ -1048,7 +1060,7 @@ async fn fail<W: AsyncRead + AsyncWrite + Unpin>(
         insecure: matches!(target.tls_policy, TlsPolicy::Insecure),
         error: Some(reason.to_string()),
     };
-    event.emit(&cfg.log_writer);
+    event.emit(log_writer);
     {
         let recorder = trajectory;
         recorder.record(DataEvent::RequestEnd {
@@ -1391,7 +1403,14 @@ mod tests {
             capture: true,
             ..EngineConfig::default()
         };
-        let engine = EngineInstance::start(config, CaStore::new(ca), recorder, 7).unwrap();
+        let engine = EngineInstance::start(
+            config,
+            CaStore::new(ca),
+            recorder,
+            Arc::new(crate::NullLineWriter),
+            7,
+        )
+        .unwrap();
 
         let mut socket = TcpStream::connect(("127.0.0.1", proxy_port)).await.unwrap();
         socket
