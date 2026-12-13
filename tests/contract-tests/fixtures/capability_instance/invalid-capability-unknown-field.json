@@ -1,0 +1,15 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "未知字段响亮失败：实体没有透传通道",
+  "input": {
+    "name": "signer-a",
+    "kind": "signer",
+    "anchor": "post_body",
+    "algorithm": "wps3"
+  },
+  "expect": {
+    "ok": false,
+    "code": "invalid_config",
+    "field": "capability_instance.algorithm"
+  }
+}

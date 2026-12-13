@@ -1,0 +1,14 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "空 kind 响亮失败：kind 必填且过白名单",
+  "input": {
+    "name": "signer-a",
+    "kind": "",
+    "anchor": "post_body"
+  },
+  "expect": {
+    "ok": false,
+    "code": "invalid_config",
+    "field": "capability_instance.kind"
+  }
+}

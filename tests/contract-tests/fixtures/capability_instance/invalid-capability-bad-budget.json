@@ -1,0 +1,15 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "非法 budget_ms 响亮失败：只收 1..=60000 整数，0 不是无限制",
+  "input": {
+    "name": "signer-a",
+    "kind": "signer",
+    "anchor": "post_body",
+    "budget_ms": 0
+  },
+  "expect": {
+    "ok": false,
+    "code": "invalid_config",
+    "field": "capability_instance.budget_ms"
+  }
+}

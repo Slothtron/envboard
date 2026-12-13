@@ -89,7 +89,7 @@
 
 1. 改契约的顺序是 **先判断"契约该不该改" → 改 crate 文档与类型 → 同步 fixture**；
    不跟随实现反过来改契约。
-2. fixture 总数 **84** 由 contract 测试钉住；增删能力要同时改 `envboard-manager` 的
+2. fixture 总数 **94** 由 contract 测试钉住；增删能力要同时改 `envboard-manager` 的
    能力清单与 `tests/contract-tests/fixtures/` 目录。
 3. 界面错误翻译唯一定义在 `crates/app/nsh/src/actions.rs`（`fail`：行内条
    `code · message`，三层落点只响两层）；展示派生（健康字面量、需处理判定、
@@ -129,7 +129,7 @@
 | 层 | 命令 | 关注 |
 | --- | --- | --- |
 | Rust | `mise run verify-rust` | fmt / clippy `-D warnings` / check / build / test / doc |
-| 契约 | `mise run verify-contract` | 84 个 fixture 的形状与语义 |
+| 契约 | `mise run verify-contract` | 94 个 fixture 的形状与语义 |
 | 界面 golden | `cargo test -p envboard-nsh --features harness --test golden --offline -- --ignored` | 十三张基线（`crates/app/nsh/tests/golden/`）逐像素；`UPDATE_GOLDEN=1` 重拍；`NG_GOLDEN=1` 自动走 `model::fixture()`，不碰真状态目录。**要拉前台，别在用户主屏跑**：用 Anode 座席（`seat_display` 2560×1440@125%，`seat_exec` 里跑同一条命令），主屏锁屏时也能验；租约过期会还原显示，续租后须重设 |
 | 中文 IME | 座席内 `ime9.ps1 -Exe <exe>` | 点 UIA 定位的输入框（不按版式推算坐标）→ Shift 切中文 → 打 nihao → 空格提交；用 UIA 读输入框值，不靠 OCR |
 | 10k 性能（G3） | 座席内 `tools/envboard-p3-check/g3.ps1 -Exe <release exe>` | `NG_STRESS=10000` + `NG_PLAIN=1`，量首窗 / 峰值内存 / 滚动；量测进程自己 `SetProcessDPIAware()`，否则 125% 下窗口报 1294×848；滚动门槛以真机 `scroll_frame_ms.p95 ≤ 18ms` 终裁（已测 17.85），座席用 `scroll_throughput_ms`（处理成本，已测 1.7–2.2ms/格）代判；**首窗只读复跑值**——冷启动首跑会翻倍（0.9 首跑 1034ms，复跑 281ms）；0.9 复跑口径：281/368ms、1.85ms/格、p95 31.77、峰值 94MB（0.8 同口径 1.82–1.86、84MB，即持平）；自查 `fg_ok` / `colors_now` / `scroll_moved_px`（必须 >0） |

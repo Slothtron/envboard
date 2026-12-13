@@ -1,0 +1,14 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "未知 anchor 响亮失败：只收 pre_target/pre_body/post_body",
+  "input": {
+    "name": "signer-a",
+    "kind": "signer",
+    "anchor": "everywhere"
+  },
+  "expect": {
+    "ok": false,
+    "code": "invalid_config",
+    "field": "capability_instance.anchor"
+  }
+}

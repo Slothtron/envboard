@@ -1,0 +1,21 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "禁用实例往返：enabled=false 是合法状态，装配期跳步而非校验期拒绝",
+  "input": {
+    "name": "signer-b",
+    "kind": "signer",
+    "anchor": "pre_body",
+    "enabled": false,
+    "budget_ms": 100
+  },
+  "expect": {
+    "ok": true,
+    "name": "signer-b",
+    "kind": "signer",
+    "anchor": "pre_body",
+    "on_error": "fail",
+    "enabled": false,
+    "budget_ms": 100,
+    "has_secrets": false
+  }
+}

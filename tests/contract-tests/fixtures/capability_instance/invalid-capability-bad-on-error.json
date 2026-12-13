@@ -1,0 +1,15 @@
+{
+  "capability": "capability_instance.validate",
+  "description": "未知 on_error 响亮失败：只收 fail/skip",
+  "input": {
+    "name": "signer-a",
+    "kind": "signer",
+    "anchor": "post_body",
+    "on_error": "explode"
+  },
+  "expect": {
+    "ok": false,
+    "code": "invalid_config",
+    "field": "capability_instance.on_error"
+  }
+}

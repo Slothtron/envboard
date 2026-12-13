@@ -30,6 +30,7 @@
 //! | `port.allocate` | 端口选择语义（候选序列 → 选中端口） | ports/ |
 //! | `instance.reconcile` | 期望与实际对齐：顺序、端口冲突标记 | lifecycle/ |
 //! | `proxy.validate` | 上游代理实体合法性 | proxy/ |
+//! | `capability_instance.validate` | 扩展能力实例实体合法性（恒 8 键、错误带 `capability_instance.<字段>` 且不回显 secrets 值） | capability_instance/ |
 //!
 //! fixture 只放**纯逻辑**的确定性 golden；真网络与宿主能力（进程起停、CA
 //! 物化、浏览器行为）由实机层测试覆盖（`mise run verify-live`）。

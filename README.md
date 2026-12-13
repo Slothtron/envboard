@@ -70,7 +70,7 @@
 永不阻塞。界面是 NSH 0.9.0 原生壳，管理动作进程内直调 `AdminService` 门面，与传输无关。
 
 依赖单向：`protocol/events ← engine ← manager ← admin ← host ← nsh`；契约住在
-各 crate 的 rustdoc 与 `tests/contract-tests/` 的 84 个 golden fixture 里，不在独立
+各 crate 的 rustdoc 与 `tests/contract-tests/` 的 94 个 golden fixture 里，不在独立
 文档层。分层、状态目录与契约位置见 [架构](docs/architecture.md)。
 
 ## 安装
