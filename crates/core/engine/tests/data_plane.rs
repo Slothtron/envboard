@@ -146,8 +146,10 @@ impl LineWriter for CaptureLines {
 }
 
 /// 把轨迹行映射成标签：具名事件取 type，capture/saved 取 custom.kind；
-/// 其余 custom（含未来 pipeline/step）跳过——基线只钉既有事件的相对序，
-/// 精确序（含 pipeline/step）留到管线接线后的回归（设计 §4.7）。
+/// 其余 custom（含 pipeline/step）跳过——本函数只服务具名事件的相对序与
+/// 精确序断言，过滤器不取消（取消会连锁改动下方全部精确序断言）。
+/// 含 pipeline/step 的顺序关系在 `event_order_baseline_…` 测试内另行
+/// 提取断言（B7：管线已接线，关系断言就近补上）。
 fn event_labels(lines: &[String]) -> Vec<String> {
     fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
         let pat = format!("\"{key}\":\"");
@@ -1268,9 +1270,9 @@ async fn upgrade_101_tunnels_prefetched_and_subsequent_bytes_both_ways() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// 事件序基线（P0-2）：成功/失败两路只断言既有事件的子序列不断言精确序
-/// （精确序含 pipeline/step 的断言在管线接线后补）。终局 owner：成功走
-/// record、失败走 fail，两路都以 request/end 收尾。
+/// 事件序基线（P0-2）：成功/失败两路断言既有事件的精确序；含
+/// pipeline/step 的顺序关系在成功路内另行提取断言（B7）。终局 owner：
+/// 成功走 record、失败走 fail，两路都以 request/end 收尾。
 #[tokio::test]
 async fn event_order_baseline_subsequences_success_and_failure() {
     use envboard_engine::proxy::Listen;
@@ -1370,6 +1372,57 @@ async fn event_order_baseline_subsequences_success_and_failure() {
             "request/end"
         ],
         "exact success order"
+    );
+    // B7：含 pipeline/step 的顺序关系（管线已接线；event_labels 的过滤
+    // 不动，这里另行提取 pipeline/step 投影断言相对序）。
+    fn step_kind_of(line: &str) -> Option<String> {
+        if !line.contains(r#""kind":"pipeline/step""#) {
+            return None;
+        }
+        let cap_start = line.find(r#""capability":"#)? + r#""capability":"#.len();
+        let pat = r#""kind":""#;
+        let kind_start = line[cap_start..].find(pat)? + cap_start + pat.len();
+        let kind_end = line[kind_start..].find('"')? + kind_start;
+        Some(line[kind_start..kind_end].to_string())
+    }
+    let step_kinds: Vec<String> = ok_lines.iter().filter_map(|l| step_kind_of(l)).collect();
+    assert!(
+        is_subsequence(
+            &step_kinds,
+            &[
+                "@span-begin",
+                "@auth-check",
+                "@io-body",
+                "@terminal",
+                "@span-finalize",
+                "@finalize"
+            ]
+        ),
+        "fixed positions must keep run order inside pipeline/step: {step_kinds:?}"
+    );
+    assert!(
+        step_kinds.iter().any(|kind| !kind.starts_with('@')),
+        "builtin steps must emit pipeline/step too: {step_kinds:?}"
+    );
+    // 与具名事件的交错关系：@span-begin 在 request/start 之后、@io-body
+    // 在 request/body 之后、@finalize 在 request/end 之后。
+    let pos_of = |needle: &str| {
+        ok_lines
+            .iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} must appear in trajectory"))
+    };
+    assert!(
+        pos_of("@span-begin") > pos_of(r#""request/start""#),
+        "span-begin after start"
+    );
+    assert!(
+        pos_of("@io-body") > pos_of(r#""request/body""#),
+        "io-body after body"
+    );
+    assert!(
+        pos_of("@finalize") > pos_of(r#""request/end""#),
+        "finalize after end"
     );
 
     // 失败路（改写到已关闭端口 → 上游连接失败 502）：start → … → end{error}，

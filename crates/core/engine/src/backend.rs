@@ -69,6 +69,7 @@ pub struct EngineBackend {
     starts: tokio::sync::Mutex<()>,
     /// 轨迹记录器与会话 id，**独立于 entries 的生命周期**：stop 移除 Entry 后
     /// 再 start，seq/request_id 仍要续着上一次的走（否则轨迹文件断档）。
+    /// 锁序（B8）：entries → recorders 单向取锁，禁止反向（持 recorders 时不得取 entries）。
     recorders: Mutex<BTreeMap<String, RecorderSlot>>,
     /// 抓包入队通知（S3）。注册晚于实例启动时，下一次 start 才带上——如实，不追认。
     capture_notify: Mutex<Option<crate::capture::CaptureWatch>>,

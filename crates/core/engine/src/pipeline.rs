@@ -495,15 +495,23 @@ pub fn assemble(mut steps: Vec<Step>) -> Result<Pipeline, String> {
             ));
         }
     }
-    // 规则 1：独占存储不得有第二个声明。
+    // 规则 1：独占存储不得有第二个声明（无论哪一方独占、无论输入序）。
+    // 取全量成对比较（i<j 任一方独占即冲突）而非先按执行序排序再单向扫：
+    // 校验在排序前做、错误点名沿用输入序的首次成对命中；排序后再扫会把
+    // 「声明在先者」误读成冲突的先手方，且要多搬一遍排序到校验面（A1）。
     for (i, (id_a, _, claim_a)) in owned.iter().enumerate() {
-        if !claim_a.field.exclusive() {
-            continue;
-        }
         for (id_b, _, claim_b) in &owned[i + 1..] {
-            if claim_a.field.storage() == claim_b.field.storage() {
+            if claim_a.field.storage() == claim_b.field.storage()
+                && (claim_a.field.exclusive() || claim_b.field.exclusive())
+            {
+                // 错误文本仍以独占方为先，与旧的单向扫命中时的点名序一致。
+                let (id_exclusive, id_other) = if claim_a.field.exclusive() {
+                    (id_a, id_b)
+                } else {
+                    (id_b, id_a)
+                };
                 return Err(format!(
-                    "capability {id_a} declares exclusive {} but capability {id_b} also claims it",
+                    "capability {id_exclusive} declares exclusive {} but capability {id_other} also claims it",
                     claim_a.field.storage().name()
                 ));
             }
@@ -638,6 +646,9 @@ impl CapabilityRegistry {
     pub fn contains(&self, kind: &str) -> bool {
         self.factories.contains_key(kind)
     }
+
+    /// 已注册 kind 清单（BTreeMap 键序）——宿主装配期取它喂给账本层做
+    /// put 前置校验（B9），注册表本身不进 admin / manager 的类型面。
 }
 
 /// 能力实例缓存：(kind, instance) → (实例 digest, 实例 Arc)。
@@ -654,6 +665,8 @@ pub fn new_capability_cache() -> CapabilityCache {
 /// on_error, config（BTree 序）, secret_digests（逐值摘要）})。
 /// 明确排除 seq / budget_ms / enabled / 数组下标：只改 seq（重排）
 /// 或 enabled 不重建，只改 config 或 secret 才重建该实例。
+/// 重建即以新实例替换缓存 Arc，旧实例的跨请求内存状态随之丢弃——
+/// 改凭据会重置该实例的内存状态（D17），不影响其他实例。
 fn instance_digest(spec: &CapabilityInstanceSpec) -> String {
     #[derive(serde::Serialize)]
     struct DigestShape<'a> {
@@ -2091,6 +2104,59 @@ mod tests {
         );
     }
 
+    /// A1 回归：规则 1 是设计语义「独占存储上不得有第二个声明」，必须与
+    /// 输入序无关。独占者排在可组合者之后时旧实现只向高索引扫会静默放行。
+    #[test]
+    fn rule1_exclusive_rejection_is_order_insensitive() {
+        let query_first = assemble(vec![
+            step(
+                cap("ext-query", "default"),
+                Anchor::PreBody,
+                0,
+                WriteSet::new(vec![WriteClaim::keyed(
+                    Field::QueryParam,
+                    "x",
+                    Mode::Append,
+                )]),
+            ),
+            step(
+                cap("ext-path", "default"),
+                Anchor::PreBody,
+                1,
+                WriteSet::new(vec![WriteClaim::exclusive(Field::Path)]),
+            ),
+        ]);
+        let err = query_first.expect_err("exclusive Path after QueryParam must still fail");
+        assert!(
+            err.contains("ext-query/default") && err.contains("ext-path/default"),
+            "{err}"
+        );
+
+        let exclusive_first = assemble(vec![
+            step(
+                cap("ext-path", "default"),
+                Anchor::PreBody,
+                0,
+                WriteSet::new(vec![WriteClaim::exclusive(Field::Path)]),
+            ),
+            step(
+                cap("ext-query", "default"),
+                Anchor::PreBody,
+                1,
+                WriteSet::new(vec![WriteClaim::keyed(
+                    Field::QueryParam,
+                    "x",
+                    Mode::Append,
+                )]),
+            ),
+        ]);
+        let err = exclusive_first.expect_err("exclusive Path before QueryParam must fail");
+        assert!(
+            err.contains("ext-query/default") && err.contains("ext-path/default"),
+            "{err}"
+        );
+    }
+
     #[test]
     fn same_key_replace_mix_rejected_both_append_passes() {
         let err = assemble(vec![
@@ -3066,6 +3132,9 @@ mod tests {
         cfg: Arc<CompiledConfig>,
         origin: RequestOrigin,
         traj: Arc<CapWriter>,
+        /// 终局日志行捕获（仅 `fixture_with_log_capture` 的实例真接线，
+        /// 其余夹具挂空写者、恒空）。
+        log: Arc<CapWriter>,
     }
 
     impl Fixture {
@@ -3090,7 +3159,28 @@ mod tests {
         )
     }
 
+    /// 带终局日志捕获的夹具（B4：408 终局日志行断言走这里；默认夹具的
+    /// log_writer 是 NullLineWriter，日志行无处可查）。
+    fn fixture_with_log_capture(tag: &str) -> Fixture {
+        let log = Arc::new(CapWriter::default());
+        fixture_inner_with_log(tag, None, log.clone(), log)
+    }
+
     fn fixture_inner(tag: &str, upstream: Option<crate::UpstreamSpec>) -> Fixture {
+        fixture_inner_with_log(
+            tag,
+            upstream,
+            Arc::new(crate::NullLineWriter),
+            Arc::new(CapWriter::default()),
+        )
+    }
+
+    fn fixture_inner_with_log(
+        tag: &str,
+        upstream: Option<crate::UpstreamSpec>,
+        log_writer: Arc<dyn crate::LineWriter>,
+        log: Arc<CapWriter>,
+    ) -> Fixture {
         use std::net::{IpAddr, Ipv4Addr};
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -3112,7 +3202,7 @@ mod tests {
             config,
             crate::ca::CaStore::new(ca),
             recorder,
-            Arc::new(crate::NullLineWriter),
+            log_writer,
             1,
         )
         .unwrap();
@@ -3129,6 +3219,7 @@ mod tests {
                 with_tls: false,
             },
             traj,
+            log,
         }
     }
 
@@ -3284,13 +3375,81 @@ mod tests {
         assert_eq!(ctx.path(), "/x?a=1&b=2", "bypassed slot rolled back too");
     }
 
+    /// B7/§4.7 播种共用：管道播种点（`RequestCtx::new` 内调 `seed_target`）
+    /// 与盲隧道入口（`engine::tunnel_flow` 首行同调 `seed_target(cfg, host, port)`）
+    /// 同输入同结果——两处不存在第二份播种实现可漂移，编译期即同源；
+    /// 本测以同一 (cfg, host, port) 喂两个入口面并逐字段对拍。
     #[test]
-    fn zero_writes_leave_path_and_head_byte_identical() {
+    fn seed_target_is_shared_by_pipeline_ctx_and_tunnel_entry() {
+        // 带 chained_proxy 的配置：播种须填代理槽（凭据只对视图给布尔）。
+        let fx = fixture_with_upstream("seed-common", "127.0.0.1", 19090);
+        let ctx = RequestCtx::new(&fx.shared, fx.cfg.clone(), head(), &fx.origin);
+        let tunneled = seed_target(&fx.cfg, &fx.origin.host, fx.origin.port);
+        let view = ctx.target();
+        assert_eq!(view.host, tunneled.host);
+        assert_eq!(view.port, tunneled.port);
+        assert_eq!(view.resolved_addr, tunneled.resolved_addr);
+        assert_eq!(view.has_chained_proxy, tunneled.chained_proxy.is_some());
+        let spec = tunneled
+            .chained_proxy
+            .expect("upstream cfg seeds chained proxy");
+        assert_eq!(view.chained_proxy_host.as_deref(), Some(spec.host.as_str()));
+        assert_eq!(view.chained_proxy_port, Some(spec.port));
+        assert_eq!(view.has_chained_auth, spec.auth.is_some());
+
+        // 无 upstream 配置：两面同样无 chained_proxy、地址同播种。
+        let fx2 = fixture("seed-common-plain");
+        let ctx2 = RequestCtx::new(&fx2.shared, fx2.cfg.clone(), head(), &fx2.origin);
+        let tunneled2 = seed_target(&fx2.cfg, &fx2.origin.host, fx2.origin.port);
+        let view2 = ctx2.target();
+        assert_eq!(view2.host, tunneled2.host);
+        assert_eq!(view2.port, tunneled2.port);
+        assert_eq!(view2.resolved_addr, tunneled2.resolved_addr);
+        assert!(!view2.has_chained_proxy && tunneled2.chained_proxy.is_none());
+    }
+
+    #[tokio::test]
+    async fn zero_writes_leave_path_and_head_byte_identical() {
+        // B5：《零写集步骤跑完后字节不变》须真跑一步——零写集 Capability
+        // 经 run_step_inbound 跑完（enter/snapshot/verify 全套照走），
+        // 再断 path/head 与入参逐字节相同。
+        struct ZeroWritesCap;
+        #[async_trait]
+        impl Capability for ZeroWritesCap {
+            fn kind(&self) -> &str {
+                "zerowrites"
+            }
+            fn anchor(&self) -> Anchor {
+                Anchor::PreBody
+            }
+            // writes() 默认空集、on_request() 默认 Continue：本步不写任何槽位。
+        }
         let fx = fixture("zerowrite");
         let mut ctx = RequestCtx::new(&fx.shared, fx.cfg.clone(), head(), &fx.origin);
+        let path_before = ctx.path().to_string();
+        let headers_before = ctx.head.headers.clone();
+        let first_before = ctx.head.first.clone();
         ctx.enter(cap("fake", "default"), WriteSet::empty());
         let snapshot = ctx.snapshot();
         ctx.verify_untouched(&snapshot, &WriteSet::empty()).unwrap();
+        ctx.clear_active();
+        let step = step_with(Arc::new(ZeroWritesCap), None, 0);
+        let control = run_step_inbound(&step, &mut ctx).await.unwrap();
+        assert!(matches!(control, Control::Continue), "zero-write step ran");
+        assert_eq!(
+            verdicts_for(&step_payloads(&fx.traj), "zerowrites"),
+            ["continue"],
+            "the step really ran through the runner"
+        );
+        assert_eq!(ctx.path(), path_before, "path bytes unchanged after run");
+        assert_eq!(
+            ctx.head.headers, headers_before,
+            "head bytes unchanged after run"
+        );
+        assert_eq!(
+            ctx.head.first, first_before,
+            "request line unchanged after run"
+        );
         assert_eq!(ctx.path(), "/x?a=1&b=2", "query bytes preserved verbatim");
         let expected: Vec<(String, String)> = vec![
             ("host".to_string(), "svc.test".to_string()),
@@ -3674,6 +3833,123 @@ mod tests {
         }
     }
 
+    /// B6：六个固定位置的**运行时** payload（经 run_request 捕获轨迹，
+    /// 不是静态表断言）：kind 以 @ 开头、instance 恒 ""、payload 含预期键、
+    /// request_id 与具名事件 request/start 同源。
+    #[tokio::test]
+    async fn fixed_positions_emit_runtime_payloads_via_run_request() {
+        use tokio::io::AsyncReadExt as _;
+        let fx = fixture("fixed-runtime");
+        let cfg = cfg_with_steps(Vec::new());
+        let origin_port = spawn_http_origin().await;
+        let head = Message {
+            first: format!("GET http://127.0.0.1:{origin_port}/x HTTP/1.1"),
+            headers: vec![
+                ("host".to_string(), format!("127.0.0.1:{origin_port}")),
+                ("connection".to_string(), "close".to_string()),
+            ],
+            body: Vec::new(),
+        };
+        let origin = RequestOrigin {
+            host: "127.0.0.1".to_string(),
+            port: origin_port,
+            sni: None,
+            with_tls: false,
+        };
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let mut io = BufReader::new(client);
+        let _close = run_request(&mut io, &fx.shared, cfg, head, &origin).await;
+        let mut out = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(2), server.read_to_end(&mut out)).await;
+        assert!(
+            String::from_utf8_lossy(&out).contains("200"),
+            "happy path must reach the origin: {:?}",
+            String::from_utf8_lossy(&out)
+        );
+
+        // 具名事件 request/start 的 request_id 是全轨迹同源锚点。
+        let lines = fx.traj.0.lock().unwrap().clone();
+        let start_id = lines
+            .iter()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|value| value.pointer("/type").and_then(|v| v.as_str()) == Some("request/start"))
+            .expect("request/start")
+            .pointer("/data/request_id")
+            .and_then(|v| v.as_u64())
+            .expect("request/start request_id");
+
+        let payloads = step_payloads(&fx.traj);
+        let fixed_kinds: Vec<&str> = payloads
+            .iter()
+            .filter_map(|p| p.pointer("/capability/kind").and_then(|v| v.as_str()))
+            .filter(|kind| kind.starts_with('@'))
+            .collect();
+        assert_eq!(
+            fixed_kinds,
+            [
+                SPAN_BEGIN,
+                AUTH_CHECK,
+                READ_BODY,
+                TERMINAL,
+                SPAN_FINALIZE,
+                FINALIZE
+            ],
+            "six fixed positions in run_request order"
+        );
+        // (kind, phase, verdict, writes) 定版表——每位置一条运行时断言。
+        let expected: [(&str, &str, &str, &[&str]); 6] = [
+            (SPAN_BEGIN, "inbound", "continue", &[]),
+            (AUTH_CHECK, "inbound", "continue", &[]),
+            (READ_BODY, "inbound", "continue", &["request_body"]),
+            (TERMINAL, "inbound", "continue", &[]),
+            (SPAN_FINALIZE, "inbound", "continue", &[]),
+            (FINALIZE, "outbound", "continue", &[]),
+        ];
+        for (kind, phase, verdict, writes) in expected {
+            let p = payloads
+                .iter()
+                .find(|p| p.pointer("/capability/kind").and_then(|v| v.as_str()) == Some(kind))
+                .unwrap_or_else(|| panic!("{kind} payload must be captured"));
+            assert!(kind.starts_with('@'), "{kind}");
+            assert_eq!(
+                p.pointer("/capability/instance").and_then(|v| v.as_str()),
+                Some(""),
+                "{kind} instance must be empty: {p}"
+            );
+            assert_eq!(
+                p.get("request_id").and_then(|v| v.as_u64()),
+                Some(start_id),
+                "{kind} request_id must share request/start: {p}"
+            );
+            assert_eq!(
+                p.get("phase").and_then(|v| v.as_str()),
+                Some(phase),
+                "{kind} phase: {p}"
+            );
+            assert_eq!(
+                p.get("verdict").and_then(|v| v.as_str()),
+                Some(verdict),
+                "{kind} verdict: {p}"
+            );
+            assert!(
+                p.get("detail").is_some(),
+                "{kind} detail key must exist: {p}"
+            );
+            assert!(
+                p.get("duration_ms").and_then(|v| v.as_u64()).is_some(),
+                "{kind} duration_ms: {p}"
+            );
+            let actual_writes: Vec<&str> = p
+                .get("writes")
+                .and_then(|v| v.as_array())
+                .expect("writes array")
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect();
+            assert_eq!(actual_writes, writes, "{kind} writes: {p}");
+        }
+    }
+
     #[tokio::test]
     async fn short_circuit_verdict_and_continue_verdict_captured() {
         struct Shorty;
@@ -3737,18 +4013,23 @@ mod tests {
         );
     }
 
-    /// 408 注入面（裁决 4）：短预算 + 无字节 io → Fault{408, 原样 reason}，
-    /// 且 @io-body payload verdict=error（120s 常量不可等，故注入）。
+    /// 408 注入面（裁决 4；B4 补端到端终局断言）：短预算 + 无字节 io →
+    /// Fault{408, 原样 reason}。生产路径的 120s 常量（`BODY_READ_TIMEOUT`）
+    /// 不可等，测试走 `read_body_stage_with` 注入面；注入面与真实路径共用
+    /// 同一后续——`run_request` 尾部的 `span_finalize` + `finalize` 单点
+    /// 在此原样复跑，故 request/end{error}、终局日志行与回写状态行都是
+    /// 真终局产物，不是本测试自造的替身断言。
     #[tokio::test]
     async fn read_body_timeout_faults_408_with_injected_budget() {
-        let fx = fixture("timeout408");
+        use tokio::io::AsyncReadExt as _;
+        let fx = fixture_with_log_capture("timeout408");
         let mut message = head();
         message.first = "POST /x HTTP/1.1".to_string();
         message
             .headers
             .push(("content-length".to_string(), "5".to_string()));
         let mut ctx = fx.ctx_with(message);
-        let (mut client, _server) = tokio::io::duplex(1024);
+        let (mut client, mut server) = tokio::io::duplex(1024);
         let mut io = BufReader::new(&mut client);
         let fault = read_body_stage_with(&mut ctx, &mut io, Duration::from_millis(50))
             .await
@@ -3757,6 +4038,48 @@ mod tests {
         assert_eq!(fault.reason, "request body read timed out");
         let payloads = step_payloads(&fx.traj);
         assert_eq!(verdicts_for(&payloads, "@io-body"), ["error"]);
+
+        // run_request 同款尾部：span_finalize（日志行 + request/end）→ finalize 写出。
+        let result: Result<Outcome, Fault> = Err(fault);
+        span_finalize(&ctx, &result);
+        finalize(&mut io, &ctx, &result).await;
+        drop(io);
+        drop(client);
+        let mut out = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(2), server.read_to_end(&mut out)).await;
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert!(
+            text.contains("408") && text.contains("request body read timed out"),
+            "finalize must write the 408 status line: {text:?}"
+        );
+
+        // 终局轨迹：request/end{error=Some(reason)}，request_id 与 ctx 同源。
+        let lines = fx.traj.0.lock().unwrap().clone();
+        let end_line = lines
+            .iter()
+            .find(|l| l.contains(r#""type":"request/end""#))
+            .expect("request/end");
+        let end: serde_json::Value = serde_json::from_str(end_line).expect("request/end json");
+        assert_eq!(
+            end.pointer("/data/error").and_then(|v| v.as_str()),
+            Some("request body read timed out"),
+            "request/end error: {end_line}"
+        );
+        assert_eq!(
+            end.pointer("/data/request_id").and_then(|v| v.as_u64()),
+            Some(ctx.request_id),
+            "request/end request_id: {end_line}"
+        );
+
+        // 终局日志行：span_finalize 发出的 LogRecord 真落到捕获写者。
+        let log_lines = fx.log.0.lock().unwrap().clone();
+        assert_eq!(log_lines.len(), 1, "one terminal log line: {log_lines:?}");
+        assert!(log_lines[0].contains("-> 408"), "{}", log_lines[0]);
+        assert!(
+            log_lines[0].contains("error: request body read timed out"),
+            "{}",
+            log_lines[0]
+        );
     }
 
     fn cfg_with_steps(steps: Vec<Step>) -> Arc<CompiledConfig> {
