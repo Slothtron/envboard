@@ -50,7 +50,8 @@ pub enum DataEvent {
         status: u16,
         bytes: u64,
     },
-    /// 请求终点。`error` 非空 = 这条请求以引擎错误告终（status 恒 502）。
+    /// 请求终点。`error` 非空 = 这条请求以引擎错误告终（帧错误/407/502
+    /// 的 status 以 LogRecord 为准，见 events lib 文档）。
     #[serde(rename = "request/end")]
     RequestEnd {
         request_id: u64,

@@ -935,25 +935,6 @@ pub fn split_request_target(target: &str) -> (String, String) {
         Err(_) => (target.to_string(), String::new()),
     }
 }
-
-/// 101 之后的裸字节透传：先冲掉 BufReader 里已到达的字节，再双向互抄。
-pub async fn tunnel<CL, UL>(
-    client_reader: &mut BufReader<CL>,
-    client_writer: &mut CL,
-    upstream: &mut UL,
-) -> io::Result<()>
-where
-    CL: AsyncReadExt + AsyncWriteExt + Unpin,
-    UL: AsyncReadExt + AsyncWriteExt + Unpin,
-{
-    let pending = client_reader.buffer().to_vec();
-    if !pending.is_empty() && upstream.write_all(&pending).await.is_err() {
-        return Ok(());
-    }
-    let _ = tokio::io::copy_bidirectional(client_writer, upstream).await;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

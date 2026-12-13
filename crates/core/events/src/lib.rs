@@ -44,7 +44,8 @@
 //!
 //! 数据面：`request/start | upstream | body | response/head | request/end`、`custom`。
 //! `request_id` 由引擎分配，实例生命周期内单调，一条请求的全部事件用它关联；
-//! 事件按阶段成对（start 起、end 止，error 非空 = 以引擎错误告终，status 恒 502）；
+//! 事件按阶段成对（start 起、end 止，error 非空 = 以引擎错误告终——帧错误
+//! 400/413/408、407 与 502 同样发终局，status 以 LogRecord 为准）；
 //! **正文与头部不入轨迹**（内容排障看实例日志与抓包，`request/body` 只记字节数）；
 //! `request/upstream` 只在 hosts 规则命中时出现；insecure 放宽命中记
 //! `custom { kind: "tls/insecure" }`。轨迹经**有界总线**落盘：写失败丢行 + 计数，

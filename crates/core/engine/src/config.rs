@@ -16,8 +16,11 @@ use crate::proxy::Listen;
 use crate::sha256;
 use crate::{Error, ErrorCode, UpstreamSpec};
 
+use std::sync::Arc;
+
 use crate::hosts;
 use crate::http::MAX_BODY_BYTES;
+use crate::pipeline::Pipeline;
 
 /// 引擎实例的完整输入（环境的外部字段 + 进程内的装配素材）。无环境名 ——
 /// 实例不知道自己是哪个环境，这条 v2 纪律保留：环境身份只属于管理面。
@@ -76,6 +79,8 @@ pub struct CompiledConfig {
     /// hosts 规则查找表（connect 路径直调改写）。
     pub rules: BTreeMap<String, String>,
     pub max_buffered_body: usize,
+    /// 步进管道（compile 末尾 assemble 内置三步，随快照原子换入）。
+    pub pipeline: Arc<Pipeline>,
     /// 凭据对；None = 不启用鉴权。secret 只在比对时读取。
     auth: Option<(String, Vec<u8>)>,
     pub config_hash: String,
@@ -215,6 +220,13 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         )
     })?;
     let config_hash = sha256::hex(&canonical);
+    // 管道在编译末尾组装（纯函数，失败响亮、旧快照保留）：内置三步
+    // 单次 assemble。HashShape 不含 pipeline 本身，config_hash 口径不变。
+    let pipeline = Arc::new(
+        crate::pipeline::assemble(crate::pipeline::layers::builtin_steps())
+        .map_err(|reason| Error::new(ErrorCode::InvalidConfig, reason))?,
+    );
+
     Ok(CompiledConfig {
         listen: config.listen,
         insecure_hosts: config.insecure_hosts.clone(),
@@ -223,6 +235,7 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         capture: config.capture,
         rules,
         max_buffered_body,
+        pipeline,
         auth,
         config_hash,
     })

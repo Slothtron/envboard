@@ -11,7 +11,6 @@
 //! 4. 请求体缓冲 → 上游交换 → 响应写回。
 //! 5. 终局 LogRecord 投递进日志出口（有界总线）。
 
-use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,10 +33,8 @@ use crate::config::{self, CompiledConfig, EngineConfig};
 use crate::hosts;
 use crate::http::{self, HttpError, Message};
 use crate::ports::LineWriter;
-use crate::request_log::LogRecord;
 use crate::target::{ConnectTarget, ProxyAuth, ProxySpec, TlsPolicy};
 use crate::tls;
-use envboard_events::DataEvent;
 
 /// 读一个头（含保活等待）的上限：空闲连接被超时切断，不占 fd。
 pub const HEAD_READ_TIMEOUT: Duration = Duration::from_secs(120);
@@ -103,7 +100,7 @@ pub struct EngineStatus {
 
 /// 上游连接的两种形态（absolute 明文 / CONNECT 隧道 TLS）。手写双分发实现
 /// AsyncRead/AsyncWrite，避免装箱在热路径扩散。
-enum Upstream {
+pub(crate) enum Upstream {
     Plain(TcpStream),
     Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
 }
@@ -150,11 +147,11 @@ impl AsyncWrite for Upstream {
 }
 
 pub(crate) struct Shared {
-    configs: ArcSwap<CompiledConfig>,
+    pub(crate) configs: ArcSwap<CompiledConfig>,
     /// 请求日志出口（实例级、启动期注入；apply 热更不接管，杜绝静默丢日志）。
-    log_writer: Arc<dyn LineWriter>,
+    pub(crate) log_writer: Arc<dyn LineWriter>,
     /// 请求轨迹记录器（backend Entry 持有并跨重启复用；实例只是借用）。
-    trajectory: Arc<crate::trajectory::TrajectoryRecorder>,
+    pub(crate) trajectory: Arc<crate::trajectory::TrajectoryRecorder>,
     /// 抓包会话缓冲（实例生命周期；停止/重启即消失）。
     pub(crate) capture: crate::capture::CaptureBuffer,
     /// 共享 CA 的当前值（重新签发即整体换入，下一次 CONNECT 生效）。
@@ -215,8 +212,11 @@ impl EngineInstance {
             shutdown,
         });
         let thread_shared = shared.clone();
+        // 显式 8 MiB 栈：run_request 的 async 状态机（步克隆 + terminal
+        // 双借物化）在默认 ~1 MiB 主栈下会溢出（实测 2026-12）。
         let join = std::thread::Builder::new()
             .name(format!("envboard-engine-{}", bound.port))
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || run_thread(thread_shared))
             .map_err(|e| {
                 Error::new(
@@ -479,7 +479,7 @@ async fn handle_client(mut socket: TcpStream, shared: Arc<Shared>) -> Result<(),
     }
 }
 
-fn credentials_ok(cfg: &CompiledConfig, head: &Message) -> bool {
+pub(crate) fn credentials_ok(cfg: &CompiledConfig, head: &Message) -> bool {
     let Some(value) = head.header("proxy-authorization") else {
         return false;
     };
@@ -549,10 +549,10 @@ async fn connect_flow(socket: TcpStream, head: &Message, shared: &Shared) -> Res
             .await;
             return Ok(());
         }
-        if cfg.auth_required() && !credentials_ok(&cfg, &head) {
-            let _ = io.get_mut().write_all(auth::challenge()).await;
-            return Ok(());
-        }
+        // Inner auth gate moved into the pipeline auth_check fixed position
+        // (200 precedes inner 407; 407 emits LogRecord{407}+RequestEnd).
+        // The entry gate in handle_client still intercepts credential-less
+        // connections outside the pipeline.
         let origin = RequestOrigin {
             host: host.clone(),
             port,
@@ -595,22 +595,17 @@ async fn tunnel_flow(
     }
 
     // 二级代理同样适用：隧道走它，CONNECT 由 connect_via_chained_proxy 建。
-    let mut target = ConnectTarget::seed(host, port);
-    target.chained_proxy = cfg.upstream.as_ref().map(|upstream| ProxySpec {
-        host: upstream.host.clone(),
-        port: upstream.port,
-        auth: upstream.has_auth().then(|| ProxyAuth {
-            user: upstream.user.clone().unwrap_or_default(),
-            password: upstream.password.clone().unwrap_or_default(),
-        }),
-    });
+    // 播种与管道共用 seed_target；盲隧道仍自调 hosts::apply，Err 仍 write_status
+    // 502 返回（盲隧道无管线、无 Fault，口径与管道分开）。
+    let mut target = crate::pipeline::seed_target(cfg, host, port);
     if let Err(reason) = hosts::apply(&cfg.rules, &mut target) {
         let _ = write_status(socket, 502, &reason).await;
         return Ok(());
     }
 
     // with_tls = false：这里要的是**裸字节管道**，TLS 由客户端与目标自己谈。
-    let upstream = match connect_upstream(shared, &target, false).await {
+    // 盲隧道明传 Verify：with_tls=false 时本参数不参与选档，明传杜绝静默降级。
+    let upstream = match connect_upstream(shared, &target, TlsPolicy::Verify, false).await {
         Ok(upstream) => upstream,
         Err(reason) => {
             let _ = write_status(socket, 502, &reason).await;
@@ -684,14 +679,15 @@ async fn absolute_flow(
 }
 
 /// 请求的来源形态：CONNECT 隧道（tls）或 absolute-URI（明文）。
-struct RequestOrigin {
-    host: String,
-    port: u16,
-    sni: Option<String>,
-    with_tls: bool,
+pub(crate) struct RequestOrigin {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) sni: Option<String>,
+    pub(crate) with_tls: bool,
 }
 
-/// 每请求管线。返回 true = 这条连接到此为止（错误、透传或显式 close）。
+/// serve_request thin wrapper: fixed positions and step order live in pipeline::run_request.
+/// Returns true = this connection ends here. Call sites unchanged.
 async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
     io: &mut BufReader<W>,
     shared: &Shared,
@@ -699,389 +695,7 @@ async fn serve_request<W: AsyncRead + AsyncWrite + Unpin>(
     head: Message,
     origin: &RequestOrigin,
 ) -> Result<bool, HttpError> {
-    let started_ms = unix_ms();
-    let clock = std::time::Instant::now();
-    let method = head.method().unwrap_or("GET").to_ascii_uppercase();
-    let path = origin_path(&head);
-    let authority = format!("{}:{}", origin.host, origin.port);
-    let keep_alive = !head
-        .header("connection")
-        .is_some_and(|value| value.to_ascii_lowercase().contains("close"));
-
-    // 内核播种 → 配置填二级代理 → hosts 规则修订连接目标 → 按最终地址做
-    // insecure 判定。代理绑定是配置驱动的（环境 `upstream` 字段）。
-    let mut target = ConnectTarget::seed(&origin.host, origin.port);
-    target.chained_proxy = cfg.upstream.as_ref().map(|upstream| ProxySpec {
-        host: upstream.host.clone(),
-        port: upstream.port,
-        auth: upstream.has_auth().then(|| ProxyAuth {
-            user: upstream.user.clone().unwrap_or_default(),
-            password: upstream.password.clone().unwrap_or_default(),
-        }),
-    });
-    let seed_addr = target.resolved_addr;
-    let request_id = shared.trajectory.next_request_id();
-    {
-        let recorder = &shared.trajectory;
-        recorder.record(DataEvent::RequestStart {
-            request_id,
-            method: method.clone(),
-            authority: authority.clone(),
-            path: path.clone(),
-            sni: origin.sni.clone(),
-            insecure: false,
-        });
-    }
-    if let Err(reason) = hosts::apply(&cfg.rules, &mut target) {
-        return fail(
-            cfg,
-            &shared.log_writer,
-            io,
-            &shared.trajectory,
-            request_id,
-            started_ms,
-            clock,
-            &method,
-            &authority,
-            &path,
-            &target,
-            seed_addr,
-            &reason,
-        )
-        .await;
-    }
-    let address_text = target
-        .resolved_addr
-        .map(|addr| addr.ip().to_string())
-        .unwrap_or_else(|| origin.host.clone());
-    target.apply_insecure_match(cfg.is_insecure(origin.sni.as_deref(), Some(&address_text)));
-    {
-        let recorder = &shared.trajectory;
-        recorder.record(DataEvent::RequestUpstream {
-            request_id,
-            resolved_addr: address_text.clone(),
-            rewritten: seed_addr != target.resolved_addr,
-        });
-        if matches!(target.tls_policy, TlsPolicy::Insecure) {
-            // start 里 insecure 先记 false（改写判定在前）；这里补一条修订记录，
-            // 让"放宽命中"在轨迹里可见（同 request_id 的确定性关联）。
-            recorder.record(DataEvent::Custom {
-                kind: "tls/insecure".to_string(),
-                payload: serde_json::json!({ "request_id": request_id }),
-            });
-        }
-    }
-
-    // 请求体：分帧 + 缓冲上限（快照值，不是编译期常量）。
-    let request_bytes = match http::request_framing(&method, &head) {
-        Err(error) => {
-            let _ = write_status(io.get_mut(), error.status(), &error.reason()).await;
-            return Ok(true);
-        }
-        Ok(framing) => {
-            match tokio::time::timeout(
-                BODY_READ_TIMEOUT,
-                http::read_body(io, framing, cfg.max_buffered_body),
-            )
-            .await
-            {
-                Err(_) => {
-                    let _ = write_status(io.get_mut(), 408, "request body read timed out").await;
-                    return Ok(true);
-                }
-                Ok(Err(error)) => {
-                    let _ = write_status(io.get_mut(), error.status(), &error.reason()).await;
-                    return Ok(true);
-                }
-                Ok(Ok(body)) => body,
-            }
-        }
-    };
-
-    let request_body = request_bytes;
-    {
-        let recorder = &shared.trajectory;
-        recorder.record(DataEvent::RequestBody {
-            request_id,
-            bytes: request_body.len() as u64,
-        });
-    }
-    let close_after: bool;
-    let upstream = match connect_upstream(shared, &target, origin.with_tls).await {
-        Err(fault) => {
-            return fail(
-                cfg,
-                &shared.log_writer,
-                io,
-                &shared.trajectory,
-                request_id,
-                started_ms,
-                clock,
-                &method,
-                &authority,
-                &path,
-                &target,
-                seed_addr,
-                &fault,
-            )
-            .await;
-        }
-        Ok(upstream) => upstream,
-    };
-    // 经二级代理的明文 http：请求行用 absolute-URI（标准 HTTP 代理语义），
-    // Host 头原样透传；CONNECT 隧道内保持 origin-form 不变。代理的 Basic
-    // 凭据只随转发请求头注入（CONNECT 路径那半由 connect_via_chained_proxy
-    // 负责）；客户端自己的 proxy-authorization 已被转发过滤丢弃，不会混淆。
-    let upstream_path = if target.chained_proxy.is_some() && !origin.with_tls {
-        format!("http://{authority}{path}")
-    } else {
-        path.clone()
-    };
-    let chained_auth = if !origin.with_tls {
-        target
-            .chained_proxy
-            .as_ref()
-            .and_then(|proxy| proxy.auth.as_ref())
-    } else {
-        None
-    };
-    match exchange(
-        io,
-        upstream,
-        ExchangeRequest {
-            head: &head,
-            method: &method,
-            path: &upstream_path,
-            request_body: &request_body,
-            chained_auth,
-            limits: http::ResponseLimits {
-                max_buffered_body: cfg.max_buffered_body,
-                preview_limit: crate::capture::CAPTURE_BODY_LIMIT,
-                timeouts: http::ResponseTimeouts {
-                    head: RESPONSE_HEAD_TIMEOUT,
-                    body_idle: RESPONSE_IDLE_TIMEOUT,
-                },
-            },
-        },
-    )
-    .await
-    {
-        Err(fault) => {
-            return fail(
-                cfg,
-                &shared.log_writer,
-                io,
-                &shared.trajectory,
-                request_id,
-                started_ms,
-                clock,
-                &method,
-                &authority,
-                &path,
-                &target,
-                seed_addr,
-                &fault,
-            )
-            .await;
-        }
-        Ok(Exchange::Tunneled) => {
-            // 101 的响应写出与双向透传都在 exchange 内完成（缓冲的 WS
-            // 帧要跟着走）。这里只补终局记录。
-            record(
-                cfg,
-                &shared.log_writer,
-                &shared.trajectory,
-                request_id,
-                started_ms,
-                clock,
-                &method,
-                &authority,
-                &path,
-                101,
-                &request_body,
-                0,
-                &target,
-                seed_addr,
-            );
-            return Ok(true);
-        }
-        Ok(Exchange::Forwarded(forwarded)) => {
-            let ForwardedResponse {
-                status,
-                headers: response_headers,
-                body: response,
-            } = forwarded;
-            let response_bytes = response.bytes;
-            close_after = response.connection_close;
-            if cfg.capture {
-                // 抓包记录存拆分后的 path/query；转发请求行、二级代理、日志与轨迹仍用
-                // 含 query 的原 `path`，行为不变。用 http::Uri 解析，畸形目标降级原样。
-                let (capture_path, capture_query) = crate::http::split_request_target(&path);
-                let record = envboard_protocol::Record {
-                    version: 2,
-                    session: shared.capture.session_id(),
-                    request_id,
-                    time: started_ms,
-                    // 包含上游读取与客户端写回；流式转发完成后才形成终局记录。
-                    duration_ms: clock.elapsed().as_millis() as u64,
-                    request: envboard_protocol::RecordRequest {
-                        method: method.clone(),
-                        path: capture_path,
-                        query: capture_query,
-                        authority: authority.clone(),
-                        // 协议由流量形态决定（见 `RequestOrigin.with_tls`）：absolute-URI
-                        // 是明文 http，CONNECT 隧道内必然 https。这是「详情地址栏恒
-                        // https://」那条真机缺陷的修法——不再由界面猜。
-                        scheme: if origin.with_tls {
-                            "https".to_owned()
-                        } else {
-                            "http".to_owned()
-                        },
-                        headers: head.headers,
-                        body: Some(crate::capture::encode_body(&request_body)),
-                    },
-                    response: Some(envboard_protocol::RecordResponse {
-                        status: Some(status),
-                        headers: response_headers.clone(),
-                        body: Some(crate::capture::encode_response_body(
-                            &response.preview,
-                            response.bytes,
-                            response.truncated,
-                        )),
-                    }),
-                    error: None,
-                };
-                shared.capture.push(
-                    request_id,
-                    std::sync::Arc::new(record),
-                    request_body.len() + response.preview.len() + 512,
-                );
-                shared.trajectory.record(DataEvent::Custom {
-                    kind: "capture/saved".to_string(),
-                    payload: serde_json::json!({ "request_id": request_id, "session": shared.capture.session_id() }),
-                });
-            }
-            {
-                let recorder = &shared.trajectory;
-                recorder.record(DataEvent::ResponseHead {
-                    request_id,
-                    status,
-                    bytes: response_bytes,
-                });
-            }
-            record(
-                cfg,
-                &shared.log_writer,
-                &shared.trajectory,
-                request_id,
-                started_ms,
-                clock,
-                &method,
-                &authority,
-                &path,
-                status,
-                &request_body,
-                response_bytes,
-                &target,
-                seed_addr,
-            );
-        }
-    }
-    Ok(close_after || !keep_alive)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn record(
-    _cfg: &CompiledConfig,
-    log_writer: &Arc<dyn LineWriter>,
-    trajectory: &Arc<crate::trajectory::TrajectoryRecorder>,
-    request_id: u64,
-    timestamp: u64,
-    clock: std::time::Instant,
-    method: &str,
-    authority: &str,
-    path: &str,
-    status: u16,
-    request_body: &[u8],
-    response_bytes: u64,
-    target: &ConnectTarget,
-    seed_addr: Option<SocketAddr>,
-) {
-    let event = LogRecord {
-        timestamp_unix_ms: timestamp,
-        method: method.to_string(),
-        authority: authority.to_string(),
-        path: path.to_string(),
-        status,
-        request_bytes: request_body.len(),
-        response_bytes,
-        duration_ms: clock.elapsed().as_millis() as u64,
-        rewritten: seed_addr != target.resolved_addr,
-        insecure: matches!(target.tls_policy, TlsPolicy::Insecure),
-        error: None,
-    };
-    event.emit(log_writer);
-    {
-        let recorder = trajectory;
-        recorder.record(DataEvent::RequestEnd {
-            request_id,
-            duration_ms: clock.elapsed().as_millis() as u64,
-            error: None,
-        });
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn fail<W: AsyncRead + AsyncWrite + Unpin>(
-    _cfg: &CompiledConfig,
-    log_writer: &Arc<dyn LineWriter>,
-    io: &mut BufReader<W>,
-    trajectory: &Arc<crate::trajectory::TrajectoryRecorder>,
-    request_id: u64,
-    timestamp: u64,
-    clock: std::time::Instant,
-    method: &str,
-    authority: &str,
-    path: &str,
-    target: &ConnectTarget,
-    seed_addr: Option<SocketAddr>,
-    reason: &str,
-) -> Result<bool, HttpError> {
-    let event = LogRecord {
-        timestamp_unix_ms: timestamp,
-        method: method.to_string(),
-        authority: authority.to_string(),
-        path: path.to_string(),
-        status: 502,
-        request_bytes: 0,
-        response_bytes: 0,
-        duration_ms: clock.elapsed().as_millis() as u64,
-        rewritten: seed_addr != target.resolved_addr,
-        insecure: matches!(target.tls_policy, TlsPolicy::Insecure),
-        error: Some(reason.to_string()),
-    };
-    event.emit(log_writer);
-    {
-        let recorder = trajectory;
-        recorder.record(DataEvent::RequestEnd {
-            request_id,
-            duration_ms: clock.elapsed().as_millis() as u64,
-            error: Some(reason.to_string()),
-        });
-    }
-    let _ = write_status(io.get_mut(), 502, reason).await;
-    Ok(true)
-}
-
-fn origin_path(head: &Message) -> String {
-    let uri = head.uri().unwrap_or("/");
-    if let Some((_, _, path)) = http::parse_absolute_http_uri(uri) {
-        return path;
-    }
-    if uri.starts_with('/') {
-        return uri.to_string();
-    }
-    format!("/{uri}")
+    Ok(crate::pipeline::run_request(io, shared, cfg.clone(), head, origin).await)
 }
 
 pub(crate) fn unix_ms() -> u64 {
@@ -1094,13 +708,14 @@ pub(crate) fn unix_ms() -> u64 {
 /// 按描述符建上游：地址（hosts 规则修订后的终值）+ TLS（依策略）。
 ///
 /// with_tls 由流量形态决定：CONNECT 隧道内必然 TLS；absolute-URI 是 http
-/// scheme 的明文代理语义。校验档位始终由 target.tls_policy 决定。
+/// scheme 的明文代理语义。校验档位由传入的 tls_policy（已拆槽）决定。
 /// 配置了二级代理（chained_proxy）时：先 TCP 连代理；TLS 目标在其上发
 /// `CONNECT <authority>` 建隧道（内层 TLS 与直连逐字节一致，insecure_hosts
 /// 语义不变）；明文 http 直接把这条代理连接交给 exchange（absolute-URI）。
-async fn connect_upstream(
+pub(crate) async fn connect_upstream(
     shared: &Shared,
     target: &ConnectTarget,
+    tls_policy: TlsPolicy,
     with_tls: bool,
 ) -> Result<Upstream, String> {
     let tcp = match &target.chained_proxy {
@@ -1121,7 +736,7 @@ async fn connect_upstream(
     if !with_tls {
         return Ok(Upstream::Plain(tcp));
     }
-    let config = match target.tls_policy {
+    let config = match tls_policy {
         TlsPolicy::Verify => &shared.strict,
         TlsPolicy::Insecure => &shared.permissive,
     };
@@ -1229,31 +844,31 @@ fn server_name_for(
         .map_err(|_| format!("host {host:?} is not a legal TLS server name"))
 }
 
-enum Exchange {
+pub(crate) enum Exchange {
     /// 101：透传已结束这条上游连接上的一切事务。
     Tunneled,
     /// 响应已写回；保留有界预览与真实字节数供抓包 / 日志使用。
     Forwarded(ForwardedResponse),
 }
 
-struct ForwardedResponse {
-    status: u16,
-    headers: Vec<(String, String)>,
-    body: http::ForwardedBody,
+pub(crate) struct ForwardedResponse {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: http::ForwardedBody,
 }
 
-struct ExchangeRequest<'a> {
-    head: &'a Message,
-    method: &'a str,
-    path: &'a str,
-    request_body: &'a [u8],
+pub(crate) struct ExchangeRequest<'a> {
+    pub(crate) head: &'a Message,
+    pub(crate) method: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) request_body: &'a [u8],
     /// 明文 http 经带鉴权的二级代理时注入的出向凭据。
-    chained_auth: Option<&'a ProxyAuth>,
-    limits: http::ResponseLimits,
+    pub(crate) chained_auth: Option<&'a ProxyAuth>,
+    pub(crate) limits: http::ResponseLimits,
 }
 
 /// 一问一答的转发内核（外层 serve_request 负责门禁与终局记录）。
-async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
+pub(crate) async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
     io: &mut BufReader<W>,
     mut upstream: Upstream,
     request: ExchangeRequest<'_>,
@@ -1317,7 +932,7 @@ async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
 }
 
 /// 我们自产的错误响应。
-async fn write_status<W: AsyncWriteExt + Unpin>(
+pub(crate) async fn write_status<W: AsyncWriteExt + Unpin>(
     writer: &mut W,
     status: u16,
     reason: &str,

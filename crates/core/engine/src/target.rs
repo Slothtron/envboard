@@ -9,9 +9,9 @@
 //! * sni：上游 TLS 的 SNI 基准（authority 的主机名；IP 字面量则 None）。
 //!   改写 SNI 是显式能力，本版本不开放（见本文件末尾的扩展位说明）。
 //! * resolved_addr：实际连接地址。None = 按 authority 解析 DNS。
-//! * tls_policy：Verify（默认）或 Insecure —— Insecure 只能由 insecure_hosts
-//!   的精确命中产生（判定复用 rules::insecure_matches），
-//!   没有任何"全局关校验"的表达路径。
+//! * TLS 策略已拆为独立槽（不在本结构内）：Verify/Insecure 由管道的
+//!   tls-policy 步按 insecure_hosts 精确命中判定后写入 ctx 槽位，
+//!   没有任何"全局关校验"的表达路径（D13）。
 //! * chained_proxy：上游二级代理。由配置播种（环境 `upstream` 绑定），
 //!   引擎按到达态执行 —— 经代理 CONNECT / absolute-URI 建连。
 
@@ -48,7 +48,6 @@ pub struct ConnectTarget {
     pub port: u16,
     pub sni: Option<String>,
     pub resolved_addr: Option<SocketAddr>,
-    pub tls_policy: TlsPolicy,
     pub chained_proxy: Option<ProxySpec>,
 }
 
@@ -72,15 +71,7 @@ impl ConnectTarget {
                 Some(host.to_string())
             },
             resolved_addr: ip.map(|ip| SocketAddr::new(ip, port)),
-            tls_policy: TlsPolicy::Verify,
             chained_proxy: None,
-        }
-    }
-
-    /// 放宽判定后的最终策略修订。
-    pub fn apply_insecure_match(&mut self, matched: bool) {
-        if matched {
-            self.tls_policy = TlsPolicy::Insecure;
         }
     }
 }
@@ -98,7 +89,6 @@ mod tests {
         assert_eq!(named.authority, "svc.test:8443");
         assert_eq!(named.sni.as_deref(), Some("svc.test"));
         assert_eq!(named.resolved_addr, None);
-        assert_eq!(named.tls_policy, TlsPolicy::Verify);
 
         let v4 = ConnectTarget::seed("10.0.0.7", 80);
         assert_eq!(v4.resolved_addr.unwrap().ip().to_string(), "10.0.0.7");
@@ -108,14 +98,5 @@ mod tests {
         let v6 = ConnectTarget::seed("::1", 443);
         assert_eq!(v6.authority, "[::1]:443");
         assert_eq!(v6.resolved_addr.unwrap().ip().to_string(), "::1");
-    }
-
-    #[test]
-    fn insecure_only_ever_flips_on_match() {
-        let mut target = ConnectTarget::seed("svc.test", 443);
-        target.apply_insecure_match(false);
-        assert_eq!(target.tls_policy, TlsPolicy::Verify);
-        target.apply_insecure_match(true);
-        assert_eq!(target.tls_policy, TlsPolicy::Insecure);
     }
 }
