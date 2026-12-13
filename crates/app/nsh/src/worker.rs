@@ -105,7 +105,7 @@ fn is_stale(tag: u64, latest: &AtomicU64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, mpsc};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
     #[test]
@@ -115,8 +115,20 @@ mod tests {
         assert!(!is_stale(5, &latest), "最新那一代仍要跑");
     }
 
+    /// 读车道与代次计数是全局单例：两条碰读车道的测试必须串行，否则
+    /// 一条的 `submit_read` 会让另一条排队的任务变 stale 被丢弃
+    /// （`a_superseded_read_is_skipped` 在全量并行跑时即如此偶发红）。
+    static READ_LANE_LOCK: Mutex<()> = Mutex::new(());
+
+    fn read_lane_guard() -> std::sync::MutexGuard<'static, ()> {
+        READ_LANE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn install_is_idempotent_and_runs_jobs() {
+        let _guard = read_lane_guard();
         install();
         install(); // 第二次必须是无害空操作
         let (tx, rx) = mpsc::channel();
@@ -143,6 +155,7 @@ mod tests {
     /// 读车道的最新代次被后来的提交顶掉时，早先那条**不执行**（sender 被丢）。
     #[test]
     fn a_superseded_read_is_skipped() {
+        let _guard = read_lane_guard();
         install();
         // 先占住读线程（300ms），让后面两条真的排进队列；它们都在第一条跑着时提交，
         // 于是第二条开跑前代次已经被第三条顶掉 —— 不需要靠睡眠抢时序。
