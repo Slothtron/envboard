@@ -7,8 +7,10 @@
 //! 与代理账本同构：账本是唯一真相；同名即整体覆盖；引用它的运行中环境经
 //! `hot_update_engine` 当场换快照；被引用时删除一律拒绝并点名引用方。
 //! 凭据只进不出：事件只带 `{name, kind}`，日志只打 name/kind 与 has_secrets
-//! 布尔，视图只有 `has_secrets` 布尔。**不**在此或载入时校验 kind 是否已
-//! 注册——未知 kind 的整次拒绝在装配期（旧快照保留）。
+//! 布尔，视图只有 `has_secrets` 布尔。kind 注册校验分工（B9 双保险）：
+//! `put` 在写入账本前按宿主注入的已注册 kind 集合前置拒绝（错误只点名
+//! kind）；账本载入**不**校验（`Manager::new` 只做实体形状校验，手改状态
+//! 文件带进来的未知 kind 由装配期整次拒绝、旧快照保留——D16）。
 
 use envboard_engine::domain::{CapabilityInstanceRecord, Environment, validate_upstream_name};
 use envboard_engine::{Error, ErrorCode, LogLevel};
@@ -47,6 +49,21 @@ impl Manager {
     /// 热应用失败只留 invalid_config 标记、旧快照继续服务——返回成功不等于已生效。
     pub fn capability_instance_put(&self, body: &Value) -> Result<CapabilityInstanceView, Error> {
         let record = CapabilityInstanceRecord::from_json(body)?;
+        // B9 前置拒绝：kind 不在宿主注入的已注册集合里，建实例即拒——
+        // 不等装配期才整次失败、更不让环境启动/热更被它拖垮。错误只点名
+        // kind，绝不回显 config/secrets 的任何值（凭据只进不出）。
+        let kind = record.kind();
+        let registered = self
+            .registered_capability_kinds
+            .lock()
+            .unwrap()
+            .contains(kind);
+        if !registered {
+            return Err(Error::invalid_config(
+                "capability_instance.kind",
+                format!("capability instance kind {kind:?} is not registered"),
+            ));
+        }
         let json = record.to_json();
         let name = record.name().to_string();
         let kind = record.kind().to_string();

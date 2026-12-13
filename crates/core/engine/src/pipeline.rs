@@ -649,6 +649,9 @@ impl CapabilityRegistry {
 
     /// 已注册 kind 清单（BTreeMap 键序）——宿主装配期取它喂给账本层做
     /// put 前置校验（B9），注册表本身不进 admin / manager 的类型面。
+    pub fn kinds(&self) -> Vec<String> {
+        self.factories.keys().cloned().collect()
+    }
 }
 
 /// 能力实例缓存：(kind, instance) → (实例 digest, 实例 Arc)。
@@ -2414,6 +2417,20 @@ mod tests {
             .register("signer", Arc::new(StubFactory::new("signer")))
             .expect_err("duplicate kind registration must fail");
         assert!(err.contains("signer"), "{err}");
+    }
+
+    /// B9：`kinds()` 按注册表键序给出清单（宿主装配喂账本层的那份）。
+    #[test]
+    fn registry_kinds_lists_registered_kinds_in_key_order() {
+        let mut registry = CapabilityRegistry::new();
+        assert!(registry.kinds().is_empty(), "empty registry has no kinds");
+        registry
+            .register("zeta", Arc::new(StubFactory::new("zeta")))
+            .unwrap();
+        registry
+            .register("alpha", Arc::new(StubFactory::new("alpha")))
+            .unwrap();
+        assert_eq!(registry.kinds(), ["alpha", "zeta"]);
     }
 
     #[test]

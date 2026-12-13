@@ -34,7 +34,7 @@
 //! 契约里"容易实现错"的规则仍然逐条有测试钉住：端口分配矩阵、desired/actual
 //! 解耦、先清理后的 reconcile 顺序、账本唯一真相、凭据不回显。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -82,6 +82,10 @@ pub struct Manager {
     pub(crate) har_library: crate::har::HarLibrary,
     /// 抓包数据版本（S3）：读侧据它判断「该不该去读一段窗口」。
     pub(crate) capture_watch: Arc<CaptureWatch>,
+    /// 宿主已注册的能力 kind 集合（B9）：装配期经 setter 注入一次，默认空集。
+    /// 只喂 `capability_instance_put` 的前置拒绝——不校验账本载入（手改状态
+    /// 文件里的未知 kind 仍由装配期 D16 整次拒绝，双保险分工见 capabilities 域）。
+    pub(crate) registered_capability_kinds: Mutex<BTreeSet<String>>,
 }
 
 impl Manager {
@@ -177,11 +181,22 @@ impl Manager {
             debug_target: Mutex::new(None),
             har_library: crate::har::HarLibrary::default(),
             capture_watch,
+            registered_capability_kinds: Mutex::new(BTreeSet::new()),
         };
         for message in manager.reconcile_rules()? {
             manager.logger.log(LogLevel::Info, &message);
         }
         Ok(manager)
+    }
+
+    /// 注入宿主已注册的能力 kind 集合（B9；装配期一次，整体替换）。
+    /// 取 `&self` + 内部集合而非扩 `Manager::new` 签名或 `ManagerConfig`
+    /// 字段：装配链（host 组合根）本就在构造后顺手注入，注册表类型也
+    /// 不因此泄漏进 manager/admin。默认空集 = 任何 kind 的 put 都被前置
+    /// 拒绝，直到宿主注入真实注册表清单为止。
+    pub fn set_registered_capability_kinds(&self, kinds: impl IntoIterator<Item = String>) {
+        *self.registered_capability_kinds.lock().unwrap() =
+            kinds.into_iter().collect::<BTreeSet<_>>();
     }
 
     /// 注入事件存储实现（测试用；产品路径是 `infra::RealEventStore`）。

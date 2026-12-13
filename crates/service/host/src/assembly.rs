@@ -61,8 +61,8 @@ impl Prepared {
 /// 用真实进程内引擎装配一个宿主。
 pub fn prepare(options: HostOptions) -> Result<Prepared, Error> {
     let config = options.into_config()?;
-    let (engine, ca, warnings) = build_engine(&config)?;
-    build_prepared(config, engine, ca, warnings)
+    let (engine, ca, warnings, kinds) = build_engine(&config)?;
+    build_prepared(config, engine, ca, warnings, kinds)
 }
 
 /// **测试注入口**：用给定的引擎实现装配一个宿主（共享 CA 不物化）。
@@ -71,11 +71,20 @@ pub fn prepare(options: HostOptions) -> Result<Prepared, Error> {
 /// 而它们要走的正是生产的那条装配路径 —— 复制一遍构造序列就等于测试与实现脱钩。
 pub fn prepare_with(options: HostOptions, engine: Arc<dyn ProxyEngine>) -> Result<Prepared, Error> {
     let config = options.into_config()?;
-    build_prepared(config, engine, None, Vec::new())
+    // 测试注入路径无真实注册表：kind 集合空（put 前置拒绝在测试里想验
+    // 放行须先注入——正是 B9 的默认语义）。
+    build_prepared(config, engine, None, Vec::new(), Vec::new())
 }
 
-/// 引擎装配的产物：引擎句柄 + 共享 CA 公开面 + 装配期警告。
-type Assembled = (Arc<dyn ProxyEngine>, Option<CaControl>, Vec<String>);
+/// 引擎装配的产物：引擎句柄 + 共享 CA 公开面 + 装配期警告 + 已注册 kind
+/// 清单（B9：经 `build_prepared` 喂给 Manager 的 put 前置校验；注册表
+/// 类型本身不经 Prepared 泄漏到 admin/nsh）。
+type Assembled = (
+    Arc<dyn ProxyEngine>,
+    Option<CaControl>,
+    Vec<String>,
+    Vec<String>,
+);
 
 /// v3 引擎构造：进程内纯库引擎，共享 CA 在 confdir 就绪（兼容既有 mitmproxy
 /// 生成的 CA 文件，已装证书的客户端零感知）。
@@ -103,9 +112,12 @@ fn build_engine(config: &ManagerConfig) -> Result<Assembled, Error> {
     let control = CaControl::new(store.clone(), config.confdir.clone());
     // 扩展能力注册表容器在此唯一装配（具体 kind 实现归后续切片）；
     // 空注册表时 `build_from_specs` 对未知 kind 响亮拒绝，不静默跳过。
-    let registry = CapabilityRegistry::new();
-    let backend = EngineBackend::new(store).with_capability_registry(Arc::new(registry));
-    Ok((Arc::new(backend), Some(control), warnings))
+    // B9：注册表先 Arc 化、把 kind 清单随装配产物带给 Manager 做 put
+    // 前置拒绝（账本层只认 `String` 集合，不认注册表类型）。
+    let registry = Arc::new(CapabilityRegistry::new());
+    let kinds = registry.kinds();
+    let backend = EngineBackend::new(store).with_capability_registry(registry);
+    Ok((Arc::new(backend), Some(control), warnings, kinds))
 }
 
 /// 管理器构造（含单实例锁）+ Admin 门面。引擎由此处注入，所以真装配与测试注入
@@ -115,6 +127,7 @@ fn build_prepared(
     engine: Arc<dyn ProxyEngine>,
     ca: Option<CaControl>,
     warnings: Vec<String>,
+    registered_kinds: Vec<String>,
 ) -> Result<Prepared, Error> {
     let state_dir = config.state_dir.clone();
     let ui_prefs_file = config.ui_prefs_file();
@@ -135,6 +148,8 @@ fn build_prepared(
         true,
     )
     .map_err(ownership_conflict)?;
+    // B9：已注册 kind 在 Manager 构造后注入（账本 put 前置拒绝的数据面）。
+    manager.set_registered_capability_kinds(registered_kinds);
     let manager = Arc::new(manager);
     Ok(Prepared {
         state_dir,

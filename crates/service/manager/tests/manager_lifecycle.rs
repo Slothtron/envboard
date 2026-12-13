@@ -1403,9 +1403,80 @@ fn proxy_view_lists_references_and_the_ledger_survives_a_restart() {
 // 扩展能力实例账本
 // --------------------------------------------------------------------------- //
 
+/// B9 回归：put 在写入账本前前置拒绝未注册 kind（空注册表全拒、注入后
+/// 同 kind 放行、未注册 kind 仍拒）；错误只点名 kind、不回显哨兵，
+/// 被拒的 put 不落账。账本载入不校验 kind 的现状不变（本测不触载入面）。
+#[test]
+fn capability_put_rejects_unregistered_kind_before_persisting() {
+    let harness = Harness::new();
+    // Harness 默认 Manager 的 kind 集合为空集（生产宿主装配前同形）。
+    let signer_body = serde_json::json!({
+        "name": "signer-a", "kind": "signer", "anchor": "post_body",
+        "config": {"header": "sentinel-config-value"},
+        "secrets": {"sk": "sentinel-secret-xyz"}
+    });
+    let err = harness
+        .manager
+        .capability_instance_put(&signer_body)
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidConfig);
+    assert_eq!(err.field.as_deref(), Some("capability_instance.kind"));
+    assert!(err.message.contains("\"signer\""), "{}", err.message);
+    assert!(
+        !err.message.contains("sentinel-secret-xyz"),
+        "{}",
+        err.message
+    );
+    assert!(
+        !err.message.contains("sentinel-config-value"),
+        "{}",
+        err.message
+    );
+    assert!(
+        harness
+            .manager
+            .capability_instance_list()
+            .unwrap()
+            .is_empty(),
+        "rejected put must not persist"
+    );
+
+    // 注入 kinds 后同 kind put 过。
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string()]);
+    let view = harness
+        .manager
+        .capability_instance_put(&signer_body)
+        .unwrap();
+    assert_eq!(view.kind, "signer");
+    assert!(view.has_secrets);
+
+    // 未注册 kind 仍拒，同样只点名 kind。
+    let err = harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "ghost-a", "kind": "ghost", "anchor": "post_body",
+            "secrets": {"sk": "sentinel-secret-xyz"}
+        }))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidConfig);
+    assert_eq!(err.field.as_deref(), Some("capability_instance.kind"));
+    assert!(err.message.contains("\"ghost\""), "{}", err.message);
+    assert!(
+        !err.message.contains("sentinel-secret-xyz"),
+        "{}",
+        err.message
+    );
+}
+
 #[test]
 fn capability_put_creates_replaces_and_never_echoes_secrets() {
     let harness = Harness::new();
+    // B9：put 前置校验已注册 kind——本夹具声明 signer 已注册。
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string()]);
     let view = harness
         .manager
         .capability_instance_put(&serde_json::json!({
@@ -1457,6 +1528,9 @@ fn capability_put_creates_replaces_and_never_echoes_secrets() {
 #[test]
 fn environment_cannot_bind_unknown_capability_and_delete_names_references() {
     let harness = Harness::new();
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string()]);
     // create 悬空绑定拒。
     let error = harness
         .manager
@@ -1523,6 +1597,9 @@ fn environment_cannot_bind_unknown_capability_and_delete_names_references() {
 #[tokio::test]
 async fn capability_binding_and_put_are_hot() {
     let harness = Harness::new();
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string()]);
     harness
         .manager
         .capability_instance_put(&serde_json::json!({

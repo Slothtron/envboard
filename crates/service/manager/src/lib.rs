@@ -103,8 +103,11 @@
 //! 响亮拒）；绑定不存在的名字在 create/update/载入三处均拒（field =
 //! `environment.capabilities`）。put = 整体覆盖（secrets 缺席 = 清空）；删除被
 //! 引用 → conflict 点名引用方。改实例对运行中引用环境是**热**的（重编译 spec
-//! → 同步 apply；失败留 invalid_config 标记、旧快照继续）。kind 是否已注册不
-//! 在本层校验——未知 kind 在装配期响亮拒绝（D16）。凭据明文只落 0600 状态
+//! → 同步 apply；失败留 invalid_config 标记、旧快照继续）。kind 注册校验双保险：
+//! `put` 写入前按宿主注入的已注册 kind 集合前置拒绝（field =
+//! `capability_instance.kind`，只点名 kind、不回显凭据值；集合为空 = 全拒）；
+//! 账本载入不校验 kind（只验实体形状），手改状态文件带进来的未知 kind 由
+//! 装配期整次拒绝、旧快照保留（D16）。凭据明文只落 0600 状态
 //! 文件，视图/日志/事件只有 has_secrets 布尔与键名。
 //!
 //! ## 状态目录与实例日志
