@@ -112,6 +112,8 @@ pub struct EnvView {
     pub rules: Option<String>,
     /// 上游代理绑定（按名引用账本；None = 直连）。
     pub upstream: Option<String>,
+    /// 扩展能力实例名的有序引用（数组序 = 执行序；恒输出数组，空 = 无扩展步）。
+    pub capabilities: Vec<String>,
     /// 按域名放宽上游校验的完整域名清单（不是凭据，可以回显）。
     pub insecure_hosts: Vec<String>,
     /// 只对这些域名做 TLS 解密（空 = 全部解密；名单外的 CONNECT 直通）。
@@ -141,6 +143,25 @@ pub struct ProxyView {
     pub port: u16,
     pub has_auth: bool,
     /// 引用这条代理的环境名（删除确认的前置信息；删除仍由服务端裁决）。
+    pub references: Vec<String>,
+}
+
+/// 一条扩展能力实例对外的视图。`config` / `secrets` **永不回显**——只有
+/// `has_secrets` 布尔（凭据只进不出，照 ProxyView 的 has_auth 先例）。
+/// 签名等派生值会进目标请求头、按 D18 基线规则可能进抓包记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapabilityInstanceView {
+    pub name: String,
+    pub kind: String,
+    /// 定版名：pre_target / pre_body / post_body。
+    pub anchor: String,
+    /// 定版名：fail / skip。
+    pub on_error: String,
+    pub enabled: bool,
+    pub budget_ms: Option<u32>,
+    /// 是否带凭据。只给布尔，不回显任何键值。
+    pub has_secrets: bool,
+    /// 引用这条实例的环境名（删除确认的前置信息；删除仍由服务端裁决）。
     pub references: Vec<String>,
 }
 
@@ -474,6 +495,9 @@ pub struct EnvCreateReq {
     /// 上游代理名；缺省 = 直连。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream: Option<String>,
+    /// 扩展能力实例名有序引用（缺省 = 不绑定；[] = 显式空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -541,6 +565,10 @@ pub struct EnvPatchReq {
         skip_serializing_if = "Option::is_none"
     )]
     pub upstream: Option<Option<String>>,
+    /// 扩展能力有序引用。与 `insecure_hosts` 同款列表语义（**不是** upstream
+    /// 三态）：缺席/null = 不动、[]=清空、数组=整体替换。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -578,6 +606,28 @@ pub struct ProxyPutReq {
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+}
+
+/// `POST /api/capability-instances` 请求体（put 语义：同名整体覆盖，照
+/// `ProxyPutReq`）。**缺席即缺省值**：`on_error`→fail、`enabled`→true、
+/// `budget_ms`→None、`config`/`secrets`→{}。特别注意 `secrets` 缺席 =
+/// 清空凭据（不是保留）——部分更新须显式带回每个要保留的键。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilityInstancePutReq {
+    pub name: String,
+    pub kind: String,
+    pub anchor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// `POST /api/rules` 请求体（包装对象，非裸正文）。
@@ -704,6 +754,7 @@ mod tests {
             },
             rules: Some("stage".into()),
             upstream: None,
+            capabilities: Vec::new(),
             insecure_hosts: vec!["api.example.com".into()],
             mitm_hosts: vec!["api.example.com".into()],
             description: "开发".into(),
@@ -722,6 +773,7 @@ mod tests {
             "listen",
             "rules",
             "upstream",
+            "capabilities",
             "insecure_hosts",
             "mitm_hosts",
             "description",
@@ -738,6 +790,41 @@ mod tests {
         }
         assert_eq!(value["listen"]["port"], 9000);
         assert_eq!(value["desired"], "running");
+    }
+
+    /// CapabilityInstanceView 只给布尔：序列化不得出现 config/secrets 任何键。
+    #[test]
+    fn capability_instance_view_never_carries_cleartext() {
+        let view = CapabilityInstanceView {
+            name: "signer-a".into(),
+            kind: "signer".into(),
+            anchor: "post_body".into(),
+            on_error: "fail".into(),
+            enabled: true,
+            budget_ms: Some(100),
+            has_secrets: true,
+            references: vec!["dev".into()],
+        };
+        let text = serde_json::to_string(&view).unwrap();
+        assert!(!text.contains("\"config\""), "{text}");
+        assert!(!text.contains("\"secrets\""), "{text}");
+        assert!(text.contains("\"has_secrets\":true"), "{text}");
+    }
+
+    /// EnvPatchReq capabilities 三态：缺席/null 不动、[] 清空、数组替换
+    /// （列表语义，非 upstream 的 Option<Option<>> 三态）。
+    #[test]
+    fn env_patch_capabilities_uses_list_semantics() {
+        let absent: EnvPatchReq = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.capabilities, None);
+        let null: EnvPatchReq = serde_json::from_str(r#"{"capabilities":null}"#).unwrap();
+        assert_eq!(null.capabilities, None);
+        let empty: EnvPatchReq = serde_json::from_str(r#"{"capabilities":[]}"#).unwrap();
+        assert_eq!(empty.capabilities, Some(Vec::new()));
+        let list: EnvPatchReq = serde_json::from_str(r#"{"capabilities":["signer-a"]}"#).unwrap();
+        assert_eq!(list.capabilities, Some(vec!["signer-a".to_string()]));
+        // 未知字段仍拒（deny_unknown_fields 不因新字段放宽）。
+        assert!(serde_json::from_str::<EnvPatchReq>(r#"{"capability":[]}"#).is_err());
     }
 
     /// 无会话的调试 snapshot 必须序列化出 `"env": null` —— 前端以 null 判空态。

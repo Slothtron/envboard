@@ -107,6 +107,8 @@ impl EnvDraft {
             listen,
             rules: self.rules.clone(),
             upstream: self.upstream.clone(),
+            // 编译 plumbing：实例管理页不在本轮，草稿不回显/不编辑该绑定（缺席=不动）。
+            capabilities: None,
             description: Some(self.description.clone()),
             insecure_hosts: Some(parse_list(&self.insecure_hosts)),
             mitm_hosts: Some(parse_list(&self.mitm_hosts)),
@@ -145,6 +147,8 @@ impl EnvDraft {
             listen,
             rules,
             upstream,
+            // 编译 plumbing：缺席=不动，编辑环境保持原 capabilities 绑定。
+            capabilities: None,
             description,
             insecure_hosts: (insecure != original.insecure_hosts).then_some(insecure),
             mitm_hosts: (mitm != original.mitm_hosts).then_some(mitm),
@@ -393,6 +397,7 @@ mod tests {
             },
             rules: Some("corp".to_owned()),
             upstream: Some("proxy".to_owned()),
+            capabilities: Vec::new(),
             insecure_hosts: vec!["old.example.com".to_owned()],
             mitm_hosts: vec!["api.example.com".to_owned()],
             description: "old".to_owned(),

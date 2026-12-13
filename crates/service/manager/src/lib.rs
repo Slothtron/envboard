@@ -92,6 +92,20 @@
 //! 手改出的悬空引用加载即拒启。改代理实体 host/port/凭据对运行中环境是热的
 //! （重编译 spec → 同步 apply）。建连语义见 `envboard-engine` crate 文档。
 //!
+//! ## 能力实例账本
+//!
+//! state 的 capabilities[]：`{name, kind, anchor, on_error, enabled, budget_ms,
+//! config, secrets}`（恒 8 键）。name/kind 白名单与环境名同形；anchor 只收
+//! pre_target/pre_body/post_body；on_error 缺省 fail；enabled 缺省 true；
+//! budget_ms 1..=60000 或 null；config/secrets 条目/键/值有界、secrets 值非空。
+//! 环境 capabilities 按名**有序引用**（数组序 = 执行序，保序不去重，重复解析期
+//! 响亮拒）；绑定不存在的名字在 create/update/载入三处均拒（field =
+//! `environment.capabilities`）。put = 整体覆盖（secrets 缺席 = 清空）；删除被
+//! 引用 → conflict 点名引用方。改实例对运行中引用环境是**热**的（重编译 spec
+//! → 同步 apply；失败留 invalid_config 标记、旧快照继续）。kind 是否已注册不
+//! 在本层校验——未知 kind 在装配期响亮拒绝（D16）。凭据明文只落 0600 状态
+//! 文件，视图/日志/事件只有 has_secrets 布尔与键名。
+//!
 //! ## 状态目录与实例日志
 //!
 //! 状态目录里能出现什么是规范，路径字面量唯一来源是 [`state::layout`]；
@@ -117,6 +131,7 @@ pub mod state;
 pub mod state_sqlite;
 
 // Manager 的域拆分：各文件以 `impl Manager` 扩展同一类型（见 manager.rs 头注）。
+mod capabilities;
 mod capture_watch;
 mod debug_capture;
 mod ledger;
@@ -128,7 +143,9 @@ mod reconcile_health;
 mod rules_store;
 
 pub use capture_watch::CaptureWatch;
-pub use envboard_protocol::{DebugView, Desired, EnvView, ProxyView, ReconcileReport};
+pub use envboard_protocol::{
+    CapabilityInstanceView, DebugView, Desired, EnvView, ProxyView, ReconcileReport,
+};
 pub use manager::Manager;
 pub use ports::{FilePort, MemoryFiles, MemoryPortProbe, MemoryStateRepo, PortProbe, StateRepo};
 pub use state::{

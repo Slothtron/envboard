@@ -68,6 +68,7 @@ impl Manager {
             },
             rules: environment.rules().map(str::to_string),
             upstream: environment.upstream().map(str::to_string),
+            capabilities: environment.capabilities().to_vec(),
             insecure_hosts: environment.insecure_hosts().to_vec(),
             mitm_hosts: environment.mitm_hosts().to_vec(),
             description: environment.description().to_string(),

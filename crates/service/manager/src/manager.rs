@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use envboard_engine::domain::{Desired, Environment, UpstreamProxy};
+use envboard_engine::domain::{CapabilityInstanceRecord, Desired, Environment, UpstreamProxy};
 use envboard_engine::{
     ClockPort, EngineHandle, Error, ErrorCode, InstanceState, LogLevel, LoggerPort, ProxyEngine,
 };
@@ -110,6 +110,9 @@ impl Manager {
         for raw in &state.proxies {
             UpstreamProxy::from_json(raw)?;
         }
+        for raw in &state.capabilities {
+            CapabilityInstanceRecord::from_json(raw)?;
+        }
         // 悬空引用加载即拒（ADR-6）：删除被引用代理已被挡住、绑定已被校验，
         // 稳态下不该出现；出现只能来自手改状态文件 —— 静默降级会谎报链路。
         for raw in &state.environments {
@@ -125,6 +128,19 @@ impl Manager {
                         environment.name()
                     ),
                 ));
+            }
+            // 悬空能力引用同口径拒启：点名环境与实例名（只验存在性，不验 kind 注册）。
+            for name in environment.capabilities() {
+                if state.capability_instance_entry(name).is_none() {
+                    return Err(Error::invalid_config(
+                        "environment.capabilities",
+                        format!(
+                            "environment {:?} references capability instance {name:?}, which \
+                             is not in the capability ledger",
+                            environment.name()
+                        ),
+                    ));
+                }
             }
         }
         let events = ControlEventLog::open(

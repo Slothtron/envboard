@@ -1399,6 +1399,173 @@ fn proxy_view_lists_references_and_the_ledger_survives_a_restart() {
     assert_eq!(again.proxy_list().unwrap().len(), 1);
 }
 
+// --------------------------------------------------------------------------- //
+// 扩展能力实例账本
+// --------------------------------------------------------------------------- //
+
+#[test]
+fn capability_put_creates_replaces_and_never_echoes_secrets() {
+    let harness = Harness::new();
+    let view = harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "Signer-A", "kind": "signer", "anchor": "post_body",
+            "config": {"header": "authorization"},
+            "secrets": {"sk": "sentinel-secret-xyz"}
+        }))
+        .unwrap();
+    assert_eq!(view.name, "signer-a");
+    assert_eq!(view.kind, "signer");
+    assert_eq!(view.anchor, "post_body");
+    assert_eq!(view.on_error, "fail");
+    assert!(view.enabled);
+    assert_eq!(view.budget_ms, None);
+    assert!(view.has_secrets);
+    // 视图永不回显 config/secrets 的键值
+    let rendered = serde_json::to_string(&view).unwrap();
+    assert!(!rendered.contains("sentinel-secret-xyz"), "{rendered}");
+    assert!(!rendered.contains("authorization"), "{rendered}");
+
+    // 同名整体替换：secrets 缺席 = 清空（put 语义）。
+    let updated = harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "post_body", "on_error": "skip"
+        }))
+        .unwrap();
+    assert_eq!(updated.on_error, "skip");
+    assert!(!updated.has_secrets);
+    assert_eq!(harness.manager.capability_instance_list().unwrap().len(), 1);
+
+    // 非法形状响亮失败且不回显哨兵。
+    let bad = harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "nowhere",
+            "secrets": {"sk": "sentinel-secret-xyz"}
+        }))
+        .unwrap_err();
+    assert_eq!(bad.code, ErrorCode::InvalidConfig);
+    assert_eq!(bad.field.as_deref(), Some("capability_instance.anchor"));
+    assert!(
+        !bad.message.contains("sentinel-secret-xyz"),
+        "{}",
+        bad.message
+    );
+}
+
+#[test]
+fn environment_cannot_bind_unknown_capability_and_delete_names_references() {
+    let harness = Harness::new();
+    // create 悬空绑定拒。
+    let error = harness
+        .manager
+        .create(&serde_json::json!({"name": "beta", "capabilities": ["signer-a"]}))
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidConfig);
+    assert_eq!(error.field.as_deref(), Some("environment.capabilities"));
+    assert!(error.message.contains("signer-a"), "{}", error.message);
+
+    harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "post_body"
+        }))
+        .unwrap();
+    let beta = harness
+        .manager
+        .create(&serde_json::json!({"name": "beta", "capabilities": ["signer-a"]}))
+        .unwrap();
+    assert_eq!(beta.capabilities, vec!["signer-a".to_string()]);
+
+    // update 悬空绑定同样拒。
+    let error = harness
+        .manager
+        .update("beta", &serde_json::json!({"capabilities": ["ghost"]}))
+        .unwrap_err();
+    assert_eq!(error.field.as_deref(), Some("environment.capabilities"));
+
+    // 被引用删除 → Conflict 点名引用方；解绑后可删；不存在 → NotFound。
+    let error = harness
+        .manager
+        .capability_instance_delete("signer-a")
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert!(error.message.contains("beta"), "{}", error.message);
+    harness
+        .manager
+        .update("beta", &serde_json::json!({"capabilities": []}))
+        .unwrap();
+    harness
+        .manager
+        .capability_instance_delete("signer-a")
+        .unwrap();
+    let error = harness
+        .manager
+        .capability_instance_delete("signer-a")
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    // 视图 references 如实列引用方。
+    harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "post_body"
+        }))
+        .unwrap();
+    harness
+        .manager
+        .update("beta", &serde_json::json!({"capabilities": ["signer-a"]}))
+        .unwrap();
+    let view = harness.manager.capability_instance_get("signer-a").unwrap();
+    assert_eq!(view.references, vec!["beta".to_string()]);
+}
+
+#[tokio::test]
+async fn capability_binding_and_put_are_hot() {
+    let harness = Harness::new();
+    harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "post_body",
+            "secrets": {"sk": "sentinel-secret-xyz"}
+        }))
+        .unwrap();
+    let _ = harness
+        .manager
+        .create(&serde_json::json!({"name": "beta"}))
+        .unwrap();
+    let started = harness.manager.start("beta").await.unwrap();
+    assert_eq!(started.health.as_str(), "running");
+    let hash_before = harness.engine().config_hash_of("beta").unwrap();
+
+    // 运行中改绑定走热路径（不需停机），回执变化。
+    let updated = harness
+        .manager
+        .update("beta", &serde_json::json!({"capabilities": ["signer-a"]}))
+        .unwrap();
+    assert_eq!(updated.health.as_str(), "running");
+    assert_eq!(updated.capabilities, vec!["signer-a".to_string()]);
+    let hash_after = harness.engine().config_hash_of("beta").unwrap();
+    assert_ne!(
+        hash_before, hash_after,
+        "capabilities binding must enter the spec hash"
+    );
+
+    // 只改实例 secrets：引用环境热应用回执再变；事件/视图串不含哨兵。
+    harness
+        .manager
+        .capability_instance_put(&serde_json::json!({
+            "name": "signer-a", "kind": "signer", "anchor": "post_body",
+            "secrets": {"sk": "sentinel-changed"}
+        }))
+        .unwrap();
+    let hash_changed = harness.engine().config_hash_of("beta").unwrap();
+    assert_ne!(hash_after, hash_changed);
+    let history = harness.manager.history(None, 50).unwrap();
+    let text = serde_json::to_string(&history).unwrap();
+    assert!(!text.contains("sentinel-changed"), "{text}");
+}
+
 #[tokio::test]
 async fn binding_the_upstream_is_hot_and_reaches_the_engine_spec() {
     let harness = Harness::new();

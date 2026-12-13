@@ -471,6 +471,7 @@ mod tests {
             },
             rules: None,
             upstream: None,
+            capabilities: Vec::new(),
             insecure_hosts: vec![],
             mitm_hosts: vec![],
             description: String::new(),

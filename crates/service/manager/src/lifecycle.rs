@@ -92,6 +92,7 @@ impl Manager {
                 let environment = Environment::from_json(&Value::Object(object))?;
                 self.require_known_rules(state, &environment)?;
                 self.require_known_upstream(state, &environment)?;
+                self.require_known_capabilities(state, &environment)?;
                 state.environments.push(environment.to_json());
                 state.desired.insert(name.clone(), Desired::Stopped);
                 state.auto_port.insert(name.clone(), !explicit_port);
@@ -315,19 +316,21 @@ impl Manager {
         // 开关只落盘不热应用 —— 引擎手里的快照永远 capture=false，抓包计数恒 0，
         // 而页面忠实地把 0 渲染出来（坏的是数据源，不是渲染）。
         let capture_changed = merged.capture() != environment.capture();
+        let capabilities_changed = merged.capabilities() != environment.capabilities();
         let hot_changed = binding_changed
             || upstream_changed
             || insecure_changed
             || mitm_changed
-            || capture_changed;
+            || capture_changed
+            || capabilities_changed;
         if (identity_changed || credentials_changed) && self.is_live(name) {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 format!(
                     "environment {name:?} is running; stop it before changing its name, listen \
                      address, proxy_user or proxy_password. Description, insecure_hosts, the \
-                     rules binding and the upstream proxy binding are hot and can be changed \
-                     while running."
+                     rules binding, the upstream proxy binding and the capabilities binding \
+                     are hot and can be changed while running."
                 ),
             ));
         }
@@ -339,7 +342,8 @@ impl Manager {
             || upstream_changed
             || insecure_changed
             || mitm_changed
-            || credentials_changed;
+            || credentials_changed
+            || capabilities_changed;
 
         let mut changed: Vec<&str> = Vec::new();
         if merged.name() != environment.name() {
@@ -353,6 +357,9 @@ impl Manager {
         }
         if upstream_changed {
             changed.push("upstream");
+        }
+        if capabilities_changed {
+            changed.push("capabilities");
         }
         if insecure_changed {
             changed.push("insecure_hosts");
@@ -386,6 +393,7 @@ impl Manager {
                 }
                 self.require_known_rules(state, &merged)?;
                 self.require_known_upstream(state, &merged)?;
+                self.require_known_capabilities(state, &merged)?;
                 replace_environment_by(state, environment.name(), &merged)?;
                 if mark_is_stale {
                     state.marks.remove(environment.name());
@@ -647,6 +655,29 @@ impl Manager {
                  (a binding to a missing proxy would silently connect direct)"
             ),
         ))
+    }
+
+    /// 环境有序引用的每个能力实例名必须在账本里（与 require_known_upstream
+    /// 同构）：不放行"绑一个还不存在的名字"，否则那是静默跳过该步。
+    /// 只验存在性——kind 是否已注册在装配期裁决（D16）。
+    fn require_known_capabilities(
+        &self,
+        state: &PersistedState,
+        environment: &Environment,
+    ) -> Result<(), Error> {
+        for name in environment.capabilities() {
+            if state.capability_instance_entry(name).is_none() {
+                return Err(Error::invalid_config(
+                    "environment.capabilities",
+                    format!(
+                        "capability instance {name:?} is not in the capability ledger; \
+                         create it first (a binding to a missing instance would silently \
+                         skip that step)"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

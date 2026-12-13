@@ -14,8 +14,10 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use envboard_engine::domain::{
-    Environment, PortRequest, UpstreamProxy, candidate_ports, seed_from, select_port,
+    CapabilityInstanceRecord, Environment, PortRequest, UpstreamProxy, candidate_ports, seed_from,
+    select_port,
 };
+use envboard_engine::pipeline::{CapabilityInstanceSpec, CapabilitySecrets};
 use envboard_engine::{EngineSpec, Error, LineWriter, UpstreamSpec};
 use serde_json::Value;
 
@@ -81,6 +83,32 @@ impl Manager {
                 password: proxy.password().map(str::to_string),
             }
         });
+        // 扩展能力按环境数组原序组装（seq = 下标，数组序 = 执行序）；
+        // 查不到/解析失败即内部不变量破坏 —— panic 而不是静默跳过。
+        // enabled=false 在此层不滤除（照规格下发、装配期决定跳步与淘汰）。
+        let capabilities: Vec<CapabilityInstanceSpec> = environment
+            .capabilities()
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let raw = state.capability_instance_entry(name).unwrap_or_else(|| {
+                    panic!("capability instance {name:?} vanished from the ledger")
+                });
+                let record = CapabilityInstanceRecord::from_json(raw)
+                    .unwrap_or_else(|error| panic!("ledger entry {name:?} is invalid: {error}"));
+                CapabilityInstanceSpec {
+                    kind: record.kind().to_string(),
+                    instance: record.name().to_string(),
+                    anchor: record.anchor(),
+                    on_error: record.on_error(),
+                    enabled: record.enabled(),
+                    seq: index as u32,
+                    budget_ms: record.budget_ms(),
+                    config: record.config().clone(),
+                    secrets: CapabilitySecrets::new(record.secrets().clone()),
+                }
+            })
+            .collect();
         EngineSpec {
             listen: environment.listen(),
             insecure_hosts: environment.insecure_hosts().to_vec(),
@@ -94,7 +122,7 @@ impl Manager {
             trajectory: self.trajectory_writer(environment.name()),
             capture: environment.capture(),
             capture_budget: self.config.capture_budget,
-            capabilities: Vec::new(),
+            capabilities,
         }
     }
 

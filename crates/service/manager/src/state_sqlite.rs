@@ -32,6 +32,8 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE IF NOT EXISTS environments (name TEXT PRIMARY KEY, ord INTEGER NOT NULL, doc TEXT NOT NULL);
      CREATE TABLE IF NOT EXISTS rules (name TEXT PRIMARY KEY, ord INTEGER NOT NULL, doc TEXT NOT NULL);
      CREATE TABLE IF NOT EXISTS proxies (name TEXT PRIMARY KEY, ord INTEGER NOT NULL, doc TEXT NOT NULL);",
+    // v2：能力实例表（append-only；已建库靠 user_version 补这一批）。
+    "CREATE TABLE IF NOT EXISTS capabilities (name TEXT PRIMARY KEY, ord INTEGER NOT NULL, doc TEXT NOT NULL);",
 ];
 
 pub struct SqliteStateRepo {
@@ -148,6 +150,8 @@ impl StateRepo for SqliteStateRepo {
         state.rules = read_docs(&conn, "rules").map_err(|error| sql_error(&self.path, error))?;
         state.proxies =
             read_docs(&conn, "proxies").map_err(|error| sql_error(&self.path, error))?;
+        state.capabilities =
+            read_docs(&conn, "capabilities").map_err(|error| sql_error(&self.path, error))?;
         state.desired =
             read_meta(&conn, "desired").map_err(|error| sql_error(&self.path, error))?;
         state.auto_port =
@@ -167,6 +171,8 @@ impl StateRepo for SqliteStateRepo {
             .map_err(map_err)?;
         tx.execute("DELETE FROM rules", []).map_err(map_err)?;
         tx.execute("DELETE FROM proxies", []).map_err(map_err)?;
+        tx.execute("DELETE FROM capabilities", [])
+            .map_err(map_err)?;
 
         let put_meta = |key: &str, value: String| -> Result<(), Error> {
             tx.execute(
@@ -209,6 +215,7 @@ impl StateRepo for SqliteStateRepo {
             ("environments", state.environments.clone()),
             ("rules", rule_docs),
             ("proxies", state.proxies.clone()),
+            ("capabilities", state.capabilities.clone()),
         ] {
             for (ord, doc) in rows.iter().enumerate() {
                 let name = doc
