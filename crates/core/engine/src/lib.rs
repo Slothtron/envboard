@@ -16,6 +16,7 @@
 //! | TLS 中间人 | 自有共享 CA（CN=envboard，不复用 mitmproxy-ca*.pem）；按 SNI 现签叶子 | [`ca::SharedCa`] + [`tls::SniResolver`] |
 //! | 上游证书策略 | insecure_hosts 精确匹配：SNI 优先、无 SNI 回退地址、SNI 存在未命中不回退；无全局关校验 | 管道 TlsPolicy 步写 ctx 独立槽（D13）+ 连接执行器两档 |
 //! | 请求管道 | 固定位置（span/auth/io/terminal/finalize）恒执行；业务步经写集读写 ctx 槽位，runner 快照/回滚/指针校验；每步与固定位置各发一条 `pipeline/step` 轨迹 | [`pipeline`] / [`pipeline::layers`]（内置三步） |
+//! | 扩展能力 | 经 `CapabilityRegistry` + `build_from_specs` 建造实例并单次 assemble；未知 kind 整次响亮拒绝；同 digest 复用缓存实例不重建 | [`pipeline::build_from_specs`] / [`pipeline::CapabilityRegistry`]（宿主装配面注入工厂） |
 //! | 改写 | hosts 规则只改连接目标：不动请求内容/Host 头/SNI 基准 | [`hosts`] 修订 resolved_addr |
 //! | 日志 | 文件直写、copytruncate 轮转、有界尾读；**数据面永不阻塞在写日志上** | [`request_log`] + [`logsink`] 有界总线（丢弃计数入 EngineReport.log_drops） |
 //! | 协议面 | HTTP/1.1（CONNECT 隧道 + absolute-URI）；ALPN 只协商 h1；101 透传 | [`http`] / [`engine`] |
@@ -96,7 +97,12 @@ pub use backend::EngineBackend;
 pub use ca::{CaOutcome, SharedCa};
 pub use config::{CompiledConfig, EngineConfig};
 pub use engine::{EngineInstance, EngineState, EngineStatus};
-pub use pipeline::{Capability, CapabilityId, Pipeline, Step};
+pub use pipeline::{
+    Capability, CapabilityCache, CapabilityFactory, CapabilityId, CapabilityInstanceSpec,
+    CapabilityRegistry, CapabilitySecrets, Pipeline, Step, build_from_specs,
+};
+// `new_capability_cache` 是装配面共用构造（start/apply/backend 占位）。
+pub use pipeline::new_capability_cache;
 pub use request_log::LogRecord;
 pub use target::{ConnectTarget, TlsPolicy};
 pub use tls::{

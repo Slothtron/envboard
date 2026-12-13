@@ -5,13 +5,25 @@
 //! 写者纪律：每个 [`Field`] 恰好对应一个独立存储槽；步骤的一切写入经 ctx
 //! 写方法并受其声明的 [`WriteSet`] 鉴权，runner 以 Arc 指针比较校验
 //! 「未声明槽位未被动」，回滚只撤本步声明的槽。
+//!
+//! 可见性定版（P1 返修）：RequestCtx 的能力面（读视图 + 写方法）为 `pub`，
+//! host / 外部 crate 的工厂产物据此可实现真实 signer 并写头；runner 维护面
+//! （构造、`enter`/`clear_active`、快照/回滚/校验、`cfg`/`shared`/`origin`/`head`/
+//! `trajectory`/`target_arc` 等内部接缝）保持 `pub(crate)`，步不可见。
+//! 写方法仍逐个校验 active 写集，未声明即 Err，公开可见性不放宽写鉴权。
+//!
+//! 形态追认（S1）：装配面取已落地的 `struct Step`（身份 + 预算 + seq +
+//! `Arc<dyn Capability>`）+ [`Step::builtin`] / [`Step::extension`] +
+//! [`assemble`] / [`build_from_specs`]，取代设计 §6.1/§6.3 字面
+//! `enum Step` / `Pipeline::build`。runner 区（快照回滚、写集鉴权、预算、
+//! 逆序回收、单点终局）不在追认范围，函数体不动。
 
 pub mod layers;
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -191,6 +203,15 @@ impl Anchor {
             Anchor::PostBody => 2,
         }
     }
+
+    /// 摘要用定版名（config_hash / receipt 的 capabilities 条目取值）。
+    pub fn name(self) -> &'static str {
+        match self {
+            Anchor::PreTarget => "pre_target",
+            Anchor::PreBody => "pre_body",
+            Anchor::PostBody => "post_body",
+        }
+    }
 }
 
 /// 失败策略（按步声明，P0 内置步固定 Fail，扩展步默认 Skip 由注册层给）。
@@ -202,9 +223,19 @@ pub enum OnError {
     Skip,
 }
 
+impl OnError {
+    /// 摘要用定版名（config_hash / receipt 的 capabilities 条目取值）。
+    pub fn name(self) -> &'static str {
+        match self {
+            OnError::Fail => "fail",
+            OnError::Skip => "skip",
+        }
+    }
+}
+
 /// 层身份。kind 是类型级稳定名（进轨迹与日志），instance 是注册实例名。
 /// kind 可重复（同类型多次注册）；(kind, instance) 必须唯一。
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct CapabilityId {
     pub kind: Arc<str>,
     pub instance: Arc<str>,
@@ -417,13 +448,26 @@ impl Pipeline {
     }
 }
 
-/// 装配：按 (anchor, seq) 稳定排序后做四项校验，错误点名双方 [`CapabilityId`]。
+/// 装配：先做第 0 项 kind 一致性校验，再按 (anchor, seq) 稳定排序后做
+/// 四项校验，错误点名双方 [`CapabilityId`]。
 ///
+/// 0. `step.id.kind` 必须等于 `step.capability.kind()`（trait kind 只作
+///    一致性校验，不作身份来源）；
 /// 1. 同一 [`Storage`] 上有独占声明 → 不得有第二个声明（无论独占还是可组合）；
 /// 2. 同一 `(Storage, key)` 上 2+ 声明 → 必须全部 Append（Replace 静默覆盖即失败）；
 /// 3. `RequestBody` 写者只能在 PostBody；
 /// 4. `(kind, instance)` 全局唯一。
 pub fn assemble(mut steps: Vec<Step>) -> Result<Pipeline, String> {
+    // 第 0 校验：Step 身份 kind 与行为体 kind 不等即整次拒绝，点名双方。
+    for step in &steps {
+        let trait_kind = step.capability.kind();
+        if step.id.kind.as_ref() != trait_kind {
+            return Err(format!(
+                "capability {} kind mismatch: step id kind {:?} != capability kind {:?}",
+                step.id, step.id.kind, trait_kind
+            ));
+        }
+    }
     // 规则 4：身份唯一（排序前查，错误与输入序无关地确定）。
     for (i, a) in steps.iter().enumerate() {
         for b in &steps[i + 1..] {
@@ -484,13 +528,90 @@ pub fn assemble(mut steps: Vec<Step>) -> Result<Pipeline, String> {
     Ok(Pipeline { steps })
 }
 
-/// 能力工厂：由 kind 构造行为体（P1 注册表的最小形态，P0 只定名）。
-pub type CapabilityFactory = fn() -> Arc<dyn Capability>;
+/// 一次能力实例的入参（[`build_from_specs`] 的逐条输入）。
+/// `anchor` / `on_error` 是实例自持声明：工厂产物必须与之相等
+/// （`kind()` / `anchor()` / `error_policy()`），不等整次拒绝；
+/// `budget_ms` 是毫秒数（进 [`Step`] 时转 [`Duration`]）；
+/// `seq` 只影响同锚点排序，不进实例 digest（重排不重建）。
+#[derive(Clone)]
+pub struct CapabilityInstanceSpec {
+    pub kind: String,
+    pub instance: String,
+    pub anchor: Anchor,
+    pub on_error: OnError,
+    pub enabled: bool,
+    pub seq: u32,
+    pub budget_ms: Option<u32>,
+    pub config: BTreeMap<String, String>,
+    pub secrets: CapabilitySecrets,
+}
 
-/// kind → 工厂的注册表（P0 命名占位：内置步不经它装配，P1 起扩展能力经此构建）。
+/// 能力实例的凭据句柄：不透明、只进不出。视图与日志只许看键名与摘要，
+/// 值只能经 [`CapabilitySecrets::get`] 在工厂建造时读。
+#[derive(Clone)]
+pub struct CapabilitySecrets {
+    inner: Arc<BTreeMap<String, String>>,
+}
+
+impl CapabilitySecrets {
+    pub fn new(values: BTreeMap<String, String>) -> Self {
+        CapabilitySecrets {
+            inner: Arc::new(values),
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.inner.get(key).map(String::as_str)
+    }
+
+    /// 键名（BTree 序）。不回显值。
+    pub fn keys(&self) -> Vec<&str> {
+        self.inner.keys().map(String::as_str).collect()
+    }
+
+    /// 逐值 sha256 hex 摘要（BTreeMap 按键序）：摘要可进 config_hash /
+    /// receipt 与实例 digest，明文永不进任何序列化。
+    pub fn secret_digests(&self) -> BTreeMap<String, String> {
+        self.inner
+            .iter()
+            .map(|(key, value)| (key.clone(), crate::sha256::hex(value.as_bytes())))
+            .collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+}
+
+impl fmt::Debug for CapabilitySecrets {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // 手工 Debug 只列键名：派生 Debug 会把秘密值写进任何 {:?} 落点。
+        f.debug_struct("CapabilitySecrets")
+            .field("keys", &self.keys())
+            .finish()
+    }
+}
+
+/// 能力工厂：按实例 spec 建造行为体。实现禁止回调进
+/// [`CapabilityCache`] / [`CapabilityRegistry`]（会死锁或读到半成品）。
+/// `build` 的 Err 原文被 [`build_from_specs`] 丢弃、只发固定文案，
+/// 故实现可以在 Err 里写任何诊断——它不会到达日志、轨迹或错误文本。
+pub trait CapabilityFactory: Send + Sync {
+    fn build(&self, spec: &CapabilityInstanceSpec) -> Result<Arc<dyn Capability>, String>;
+
+    /// 本 kind 必填的 secret 键：缺失或空值由 [`build_from_specs`]
+    /// 整次拒绝（错误只点名 kind/instance 与缺失键名）。
+    fn required_secrets(&self) -> &'static [&'static str] {
+        &[]
+    }
+}
+
+/// kind → 工厂的注册表。类型存 `Arc<dyn CapabilityFactory>`，
+/// [`CapabilityRegistry::factory`] 取用（None = 未知 kind，
+/// 由 [`build_from_specs`] 整次拒绝，不静默跳过）。
 #[derive(Default)]
 pub struct CapabilityRegistry {
-    factories: BTreeMap<String, CapabilityFactory>,
+    factories: BTreeMap<String, Arc<dyn CapabilityFactory>>,
 }
 
 impl CapabilityRegistry {
@@ -498,7 +619,11 @@ impl CapabilityRegistry {
         CapabilityRegistry::default()
     }
 
-    pub fn register(&mut self, kind: &str, factory: CapabilityFactory) -> Result<(), String> {
+    pub fn register(
+        &mut self,
+        kind: &str,
+        factory: Arc<dyn CapabilityFactory>,
+    ) -> Result<(), String> {
         if self.factories.contains_key(kind) {
             return Err(format!("capability kind {kind:?} is already registered"));
         }
@@ -506,13 +631,194 @@ impl CapabilityRegistry {
         Ok(())
     }
 
-    pub fn build(&self, kind: &str) -> Option<Arc<dyn Capability>> {
-        self.factories.get(kind).map(|factory| factory())
+    pub fn factory(&self, kind: &str) -> Option<Arc<dyn CapabilityFactory>> {
+        self.factories.get(kind).cloned()
     }
 
     pub fn contains(&self, kind: &str) -> bool {
         self.factories.contains_key(kind)
     }
+}
+
+/// 能力实例缓存：(kind, instance) → (实例 digest, 实例 Arc)。
+/// 归 `Shared`（进程级、随实例生命周期），快照换入不重建同一 digest
+/// 的实例；`enabled=false` 与摘除条目在 assemble 成功后淘汰。
+pub type CapabilityCache = Arc<Mutex<BTreeMap<CapabilityId, (String, Arc<dyn Capability>)>>>;
+
+/// 新建空能力缓存（装配面共用一份构造）。
+pub fn new_capability_cache() -> CapabilityCache {
+    Arc::new(Mutex::new(BTreeMap::new()))
+}
+
+/// 实例 digest：sha256 hex(canonical JSON{kind, instance, anchor,
+/// on_error, config（BTree 序）, secret_digests（逐值摘要）})。
+/// 明确排除 seq / budget_ms / enabled / 数组下标：只改 seq（重排）
+/// 或 enabled 不重建，只改 config 或 secret 才重建该实例。
+fn instance_digest(spec: &CapabilityInstanceSpec) -> String {
+    #[derive(serde::Serialize)]
+    struct DigestShape<'a> {
+        kind: &'a str,
+        instance: &'a str,
+        anchor: &'a str,
+        on_error: &'a str,
+        config: &'a BTreeMap<String, String>,
+        secret_digests: BTreeMap<String, String>,
+    }
+    let shape = DigestShape {
+        kind: &spec.kind,
+        instance: &spec.instance,
+        anchor: spec.anchor.name(),
+        on_error: spec.on_error.name(),
+        config: &spec.config,
+        secret_digests: spec.secrets.secret_digests(),
+    };
+    let canonical = serde_json::to_vec(&shape).unwrap_or_default();
+    crate::sha256::hex(&canonical)
+}
+
+/// capabilities 摘要条目（config_hash 与 receipt 两处同构的唯一形状）：
+/// 每实例恰含 {instance, kind, anchor, on_error, enabled,
+/// budget_ms（毫秒）, config_digest, secret_digest}，按 spec 数组原序
+/// （无 seq 键——seq 即数组下标）、空对象恒 `{}`、顶层空恒 `[]`。
+/// 明文 config / secrets 永不进序列化，只进 sha256 摘要。
+#[derive(serde::Serialize)]
+pub(crate) struct CapabilityHashShape<'a> {
+    pub instance: &'a str,
+    pub kind: &'a str,
+    pub anchor: &'a str,
+    pub on_error: &'a str,
+    pub enabled: bool,
+    pub budget_ms: Option<u64>,
+    pub config_digest: BTreeMap<String, String>,
+    pub secret_digest: BTreeMap<String, String>,
+}
+
+pub(crate) fn capability_hash_shapes(
+    specs: &[CapabilityInstanceSpec],
+) -> Vec<CapabilityHashShape<'_>> {
+    specs
+        .iter()
+        .map(|spec| CapabilityHashShape {
+            instance: &spec.instance,
+            kind: &spec.kind,
+            anchor: spec.anchor.name(),
+            on_error: spec.on_error.name(),
+            enabled: spec.enabled,
+            budget_ms: spec.budget_ms.map(u64::from),
+            config_digest: spec
+                .config
+                .iter()
+                .map(|(k, v)| (k.clone(), crate::sha256::hex(v.as_bytes())))
+                .collect(),
+            secret_digest: spec.secrets.secret_digests(),
+        })
+        .collect()
+}
+
+/// 由实例 specs 装配整条管道：先 [`layers::builtin_steps`]，逐条
+/// `enabled=true` 的 spec 经注册表工厂建造（或命中 cache 复用同一
+/// Arc）追加为扩展步，最后**单次** [`assemble`]。
+///
+/// 失败纪律（整次响亮、旧快照保留由调用方保证）：未知 kind、必填
+/// secret 缺失/为空、工厂 Err（原文丢弃，只发固定文案）、产物
+/// kind/anchor/on_error 与 spec 不等，任一即 Err 点名 kind/instance，
+/// 绝不回显 config / secrets 值。失败不淘汰 cache、不合并暂存实例。
+/// 成功后才把暂存实例合并进 cache 并收缩至本次 enabled 集合
+/// （`enabled=false` 不查工厂、不进序列，成功后淘汰出 cache）。
+pub fn build_from_specs(
+    specs: &[CapabilityInstanceSpec],
+    registry: &CapabilityRegistry,
+    cache: &CapabilityCache,
+) -> Result<Pipeline, String> {
+    let mut steps = layers::builtin_steps();
+    // 本次新建实例的暂存区：assemble 成功前不合并进 cache（失败不外溢）。
+    let mut staged: Vec<(CapabilityId, String, Arc<dyn Capability>)> = Vec::new();
+    let mut enabled_ids: Vec<CapabilityId> = Vec::new();
+    for spec in specs.iter().filter(|spec| spec.enabled) {
+        let id = CapabilityId::extension(&spec.kind, &spec.instance);
+        if !enabled_ids.contains(&id) {
+            enabled_ids.push(id.clone());
+        }
+        let factory = registry.factory(&spec.kind).ok_or_else(|| {
+            format!(
+                "capability {}/{}: unknown capability kind {:?}",
+                spec.kind, spec.instance, spec.kind
+            )
+        })?;
+        let missing: Vec<&str> = factory
+            .required_secrets()
+            .iter()
+            .copied()
+            .filter(|key| spec.secrets.get(key).is_none_or(|value| value.is_empty()))
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "capability {}/{}: missing required secrets: {}",
+                spec.kind,
+                spec.instance,
+                missing.join(", ")
+            ));
+        }
+        let digest = instance_digest(spec);
+        // 同一次装配内同实例同 digest 复用暂存件；跨装配命中 cache 复用同一 Arc。
+        let capability = staged
+            .iter()
+            .find(|(staged_id, staged_digest, _)| staged_id == &id && staged_digest == &digest)
+            .map(|(_, _, arc)| arc.clone())
+            .or_else(|| {
+                let cache = cache.lock().unwrap();
+                cache
+                    .get(&id)
+                    .filter(|(cached_digest, _)| cached_digest == &digest)
+                    .map(|(_, arc)| arc.clone())
+            });
+        let capability = match capability {
+            Some(capability) => capability,
+            None => {
+                // 工厂 Err 原文一律丢弃：只发固定文案，绝不拼接原文或值。
+                let built = factory.build(spec).map_err(|_| {
+                    format!(
+                        "capability {}/{}: factory rejected this instance configuration",
+                        spec.kind, spec.instance
+                    )
+                })?;
+                if built.kind() != spec.kind
+                    || built.anchor() != spec.anchor
+                    || built.error_policy() != spec.on_error
+                {
+                    return Err(format!(
+                        "capability {}/{}: factory product does not match spec (kind {:?}, anchor {:?}, on_error {:?})",
+                        spec.kind,
+                        spec.instance,
+                        built.kind(),
+                        built.anchor(),
+                        built.error_policy()
+                    ));
+                }
+                staged.push((id.clone(), digest.clone(), built.clone()));
+                built
+            }
+        };
+        steps.push(Step::extension(
+            &spec.kind,
+            &spec.instance,
+            spec.seq,
+            spec.budget_ms
+                .map(|ms| Duration::from_millis(u64::from(ms))),
+            capability,
+        ));
+    }
+    let pipeline = assemble(steps)?;
+    // 成功才合并暂存集并收缩至本次 enabled 集合：被删 / 禁用条目淘汰，
+    // 快照在途请求持有的 Arc 克隆不受淘汰影响。
+    {
+        let mut cache = cache.lock().unwrap();
+        for (id, digest, arc) in staged {
+            cache.insert(id, (digest, arc));
+        }
+        cache.retain(|id, _| enabled_ids.contains(id));
+    }
+    Ok(pipeline)
 }
 
 /// 目标播种共用（设计 §5.3）：种子 + 配置侧 chained_proxy 填充，不含 hosts
@@ -644,21 +950,21 @@ impl<'a> RequestCtx<'a> {
     }
 
     // ── 读视图（全部经视图，不交出引擎内部类型）──
-    pub(crate) fn method(&self) -> &str {
+    pub fn method(&self) -> &str {
         &self.method
     }
 
-    pub(crate) fn path(&self) -> &str {
+    pub fn path(&self) -> &str {
         &self.path
     }
 
-    pub(crate) fn authority(&self) -> &str {
+    pub fn authority(&self) -> &str {
         &self.authority
     }
 
     /// 头值读：红名单（proxy-authorization，D20）恒 None；其余按小写名查。
     #[allow(dead_code)]
-    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         if name.eq_ignore_ascii_case("proxy-authorization") {
             return None;
         }
@@ -667,11 +973,11 @@ impl<'a> RequestCtx<'a> {
 
     /// 头存在性：红名单头存在性仍可见，只是值不可见。
     #[allow(dead_code)]
-    pub(crate) fn has_header(&self, name: &str) -> bool {
+    pub fn has_header(&self, name: &str) -> bool {
         self.head.header(&name.to_lowercase()).is_some()
     }
 
-    pub(crate) fn target(&self) -> TargetView {
+    pub fn target(&self) -> TargetView {
         let target = &*self.target;
         TargetView {
             host: target.host.clone(),
@@ -690,12 +996,12 @@ impl<'a> RequestCtx<'a> {
         }
     }
 
-    pub(crate) fn tls_policy(&self) -> TlsPolicy {
+    pub fn tls_policy(&self) -> TlsPolicy {
         *self.tls_policy
     }
 
     /// io 阶段之前 body 未读，返回 None（不是空体）。
-    pub(crate) fn request_body(&self) -> Option<&[u8]> {
+    pub fn request_body(&self) -> Option<&[u8]> {
         if self.body_read {
             Some(&self.body)
         } else {
@@ -739,14 +1045,14 @@ impl<'a> RequestCtx<'a> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn set_method(&mut self, value: &str) -> Result<(), UndeclaredWrite> {
+    pub fn set_method(&mut self, value: &str) -> Result<(), UndeclaredWrite> {
         self.require(Field::Method)?;
         self.method = Arc::from(value);
         Ok(())
     }
 
     #[allow(dead_code)]
-    pub(crate) fn set_path(&mut self, value: &str) -> Result<(), UndeclaredWrite> {
+    pub fn set_path(&mut self, value: &str) -> Result<(), UndeclaredWrite> {
         self.require(Field::Path)?;
         self.path = Arc::from(value);
         Ok(())
@@ -754,36 +1060,28 @@ impl<'a> RequestCtx<'a> {
 
     // P1 扩展步的写面：P0 内置步不调用，按片加 allow 直到首个调用方落地。
     #[allow(dead_code)]
-    pub(crate) fn set_query_param(
-        &mut self,
-        key: &str,
-        value: &str,
-    ) -> Result<(), UndeclaredWrite> {
+    pub fn set_query_param(&mut self, key: &str, value: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::QueryParam, key)?;
         self.path = Arc::from(rewrite_query(&self.path, QueryOp::Set(key, value)).as_str());
         Ok(())
     }
 
     #[allow(dead_code)]
-    pub(crate) fn append_query_param(
-        &mut self,
-        key: &str,
-        value: &str,
-    ) -> Result<(), UndeclaredWrite> {
+    pub fn append_query_param(&mut self, key: &str, value: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::QueryParam, key)?;
         self.path = Arc::from(rewrite_query(&self.path, QueryOp::Append(key, value)).as_str());
         Ok(())
     }
 
     #[allow(dead_code)]
-    pub(crate) fn remove_query_param(&mut self, key: &str) -> Result<(), UndeclaredWrite> {
+    pub fn remove_query_param(&mut self, key: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::QueryParam, key)?;
         self.path = Arc::from(rewrite_query(&self.path, QueryOp::Remove(key)).as_str());
         Ok(())
     }
 
     #[allow(dead_code)]
-    pub(crate) fn set_header(&mut self, name: &str, value: &str) -> Result<(), UndeclaredWrite> {
+    pub fn set_header(&mut self, name: &str, value: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::Header, name)?;
         let key = name.to_lowercase();
         self.mutate_head(|headers| {
@@ -812,7 +1110,7 @@ impl<'a> RequestCtx<'a> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn append_header(&mut self, name: &str, value: &str) -> Result<(), UndeclaredWrite> {
+    pub fn append_header(&mut self, name: &str, value: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::Header, name)?;
         let key = name.to_lowercase();
         self.mutate_head(move |headers| headers.push((key, value.to_string())));
@@ -820,7 +1118,7 @@ impl<'a> RequestCtx<'a> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn remove_header(&mut self, name: &str) -> Result<(), UndeclaredWrite> {
+    pub fn remove_header(&mut self, name: &str) -> Result<(), UndeclaredWrite> {
         self.require_keyed(Field::Header, name)?;
         let key = name.to_lowercase();
         self.mutate_head(move |headers| headers.retain(|(existing, _)| existing != &key));
@@ -828,7 +1126,7 @@ impl<'a> RequestCtx<'a> {
     }
 
     /// 只按 [`TargetPatch`] 改地址意图修订目标；其余字段（凭据在内）不动。
-    pub(crate) fn set_target(&mut self, patch: TargetPatch) -> Result<(), UndeclaredWrite> {
+    pub fn set_target(&mut self, patch: TargetPatch) -> Result<(), UndeclaredWrite> {
         self.require(Field::Target)?;
         if let Some(resolved_addr) = patch.resolved_addr {
             let mut target = (*self.target).clone();
@@ -838,14 +1136,14 @@ impl<'a> RequestCtx<'a> {
         Ok(())
     }
 
-    pub(crate) fn set_tls_policy(&mut self, policy: TlsPolicy) -> Result<(), UndeclaredWrite> {
+    pub fn set_tls_policy(&mut self, policy: TlsPolicy) -> Result<(), UndeclaredWrite> {
         self.require(Field::TlsPolicy)?;
         self.tls_policy = Arc::new(policy);
         Ok(())
     }
 
     #[allow(dead_code)]
-    pub(crate) fn set_request_body(&mut self, body: &[u8]) -> Result<(), UndeclaredWrite> {
+    pub fn set_request_body(&mut self, body: &[u8]) -> Result<(), UndeclaredWrite> {
         self.require(Field::RequestBody)?;
         self.body = Arc::from(body);
         self.body_read = true;
@@ -1916,6 +2214,790 @@ mod tests {
         assert_eq!(kinds, ["pre-a", "pre-b", "mid", "post"]);
     }
 
+    // ── build_from_specs / CapabilityFactory（S1 装配面）──
+
+    struct StubFactory {
+        kind: String,
+        required: &'static [&'static str],
+        reject_with: Option<String>,
+        product_kind: Option<String>,
+    }
+
+    impl StubFactory {
+        fn new(kind: &str) -> Self {
+            StubFactory {
+                kind: kind.to_string(),
+                required: &[],
+                reject_with: None,
+                product_kind: None,
+            }
+        }
+    }
+
+    impl CapabilityFactory for StubFactory {
+        fn build(&self, spec: &CapabilityInstanceSpec) -> Result<Arc<dyn Capability>, String> {
+            if let Some(reason) = &self.reject_with {
+                return Err(reason.clone());
+            }
+            Ok(Arc::new(TestCap {
+                kind: self
+                    .product_kind
+                    .clone()
+                    .unwrap_or_else(|| spec.kind.clone()),
+                writes: WriteSet::empty(),
+                anchor: spec.anchor,
+            }))
+        }
+
+        fn required_secrets(&self) -> &'static [&'static str] {
+            self.required
+        }
+    }
+
+    fn ext_spec(kind: &str, instance: &str, seq: u32, secret: &str) -> CapabilityInstanceSpec {
+        CapabilityInstanceSpec {
+            kind: kind.to_string(),
+            instance: instance.to_string(),
+            anchor: Anchor::PreBody,
+            on_error: OnError::Fail,
+            enabled: true,
+            seq,
+            budget_ms: Some(250),
+            config: BTreeMap::from([("mode".to_string(), "x".to_string())]),
+            secrets: CapabilitySecrets::new(BTreeMap::from([(
+                "sk".to_string(),
+                secret.to_string(),
+            )])),
+        }
+    }
+
+    fn registry_with(factory: StubFactory) -> CapabilityRegistry {
+        let kind = factory.kind.clone();
+        let mut registry = CapabilityRegistry::new();
+        registry
+            .register(&kind, Arc::new(factory))
+            .expect("first registration must pass");
+        registry
+    }
+
+    fn signer_registry() -> CapabilityRegistry {
+        registry_with(StubFactory::new("signer"))
+    }
+
+    fn instance_arc(pipeline: &Pipeline, instance: &str) -> Arc<dyn Capability> {
+        pipeline
+            .steps()
+            .iter()
+            .find(|step| step.id.instance.as_ref() == instance)
+            .unwrap_or_else(|| panic!("instance {instance} must be in the pipeline"))
+            .capability
+            .clone()
+    }
+
+    #[test]
+    fn assemble_rejects_step_kind_mismatch_naming_both() {
+        let err = assemble(vec![Step {
+            id: cap("alpha", "one"),
+            budget_ms: None,
+            seq: 0,
+            capability: Arc::new(TestCap {
+                kind: "beta".to_string(),
+                writes: WriteSet::empty(),
+                anchor: Anchor::PreBody,
+            }),
+        }])
+        .expect_err("step id kind != trait kind must fail at assemble entry");
+        assert!(err.contains("alpha/one") && err.contains("beta"), "{err}");
+    }
+
+    #[test]
+    fn build_from_specs_unknown_kind_rejects_without_secret() {
+        let err = build_from_specs(
+            &[ext_spec("ghost", "one", 0, "sentinel-secret-xyz")],
+            &CapabilityRegistry::new(),
+            &new_capability_cache(),
+        )
+        .expect_err("unknown kind must reject the whole build");
+        assert!(err.contains("ghost") && err.contains("one"), "{err}");
+        assert!(!err.contains("sentinel-secret-xyz"), "{err}");
+    }
+
+    #[test]
+    fn factory_error_text_is_discarded_for_fixed_wording() {
+        let registry = registry_with(StubFactory {
+            reject_with: Some("sentinel-secret-xyz".to_string()),
+            ..StubFactory::new("signer")
+        });
+        let err = build_from_specs(
+            &[ext_spec("signer", "one", 0, "sentinel-secret-xyz")],
+            &registry,
+            &new_capability_cache(),
+        )
+        .expect_err("factory rejection must fail the build");
+        assert_eq!(
+            err,
+            "capability signer/one: factory rejected this instance configuration"
+        );
+        assert!(!err.contains("sentinel-secret-xyz"), "{err}");
+    }
+
+    #[test]
+    fn duplicate_factory_registration_rejected() {
+        let mut registry = signer_registry();
+        let err = registry
+            .register("signer", Arc::new(StubFactory::new("signer")))
+            .expect_err("duplicate kind registration must fail");
+        assert!(err.contains("signer"), "{err}");
+    }
+
+    #[test]
+    fn required_secret_missing_or_empty_rejects_naming_key_only() {
+        let registry = registry_with(StubFactory {
+            required: &["sk"],
+            ..StubFactory::new("signer")
+        });
+        // 空值与缺失键同罪：错误只点名 kind/instance 与缺失键名。
+        for secret in ["", "sentinel-secret-xyz"] {
+            let mut spec = ext_spec("signer", "one", 0, secret);
+            if secret == "sentinel-secret-xyz" {
+                spec.secrets = CapabilitySecrets::new(BTreeMap::new());
+            }
+            let err = build_from_specs(&[spec], &registry, &new_capability_cache())
+                .expect_err("missing/empty required secret must fail");
+            assert!(err.contains("signer/one") && err.contains("sk"), "{err}");
+            assert!(!err.contains("sentinel-secret-xyz"), "{err}");
+        }
+    }
+
+    #[test]
+    fn factory_product_mismatch_rejects_naming_kind_and_instance() {
+        let registry = registry_with(StubFactory {
+            product_kind: Some("other".to_string()),
+            ..StubFactory::new("signer")
+        });
+        let err = build_from_specs(
+            &[ext_spec("signer", "one", 0, "sentinel-secret-xyz")],
+            &registry,
+            &new_capability_cache(),
+        )
+        .expect_err("product kind != spec kind must fail");
+        assert!(err.contains("signer/one"), "{err}");
+        assert!(!err.contains("sentinel-secret-xyz"), "{err}");
+    }
+
+    #[test]
+    fn build_from_specs_places_seq_budget_and_order() {
+        let mut a = ext_spec("signer", "a", 10, "one");
+        a.budget_ms = Some(111);
+        let b = ext_spec("signer", "b", 5, "two");
+        let pipeline =
+            build_from_specs(&[a, b], &signer_registry(), &new_capability_cache()).unwrap();
+        let pos = |instance: &str| {
+            pipeline
+                .steps()
+                .iter()
+                .position(|step| step.id.instance.as_ref() == instance)
+                .unwrap()
+        };
+        assert!(pos("b") < pos("a"), "same anchor must order by seq");
+        let step_a = pipeline
+            .steps()
+            .iter()
+            .find(|step| step.id.instance.as_ref() == "a")
+            .unwrap();
+        assert_eq!(step_a.seq, 10);
+        assert_eq!(step_a.budget_ms, Some(Duration::from_millis(111)));
+    }
+
+    #[test]
+    fn capability_cache_reuses_arc_and_rebuilds_only_changed_instance() {
+        let registry = signer_registry();
+        let cache = new_capability_cache();
+        let specs = vec![
+            ext_spec("signer", "a", 0, "one"),
+            ext_spec("signer", "b", 1, "two"),
+        ];
+        let first = build_from_specs(&specs, &registry, &cache).unwrap();
+        let (a1, b1) = (instance_arc(&first, "a"), instance_arc(&first, "b"));
+
+        // 同 spec 二次装配：两实例 Arc 均复用。
+        let second = build_from_specs(&specs, &registry, &cache).unwrap();
+        assert!(Arc::ptr_eq(&a1, &instance_arc(&second, "a")));
+        assert!(Arc::ptr_eq(&b1, &instance_arc(&second, "b")));
+
+        // 只改 a 的 secret：a 重建、b 复用。
+        let mut changed = specs.clone();
+        changed[0] = ext_spec("signer", "a", 0, "one-changed");
+        let third = build_from_specs(&changed, &registry, &cache).unwrap();
+        let (a3, b3) = (instance_arc(&third, "a"), instance_arc(&third, "b"));
+        assert!(!Arc::ptr_eq(&a1, &a3), "changed secret must rebuild a");
+        assert!(Arc::ptr_eq(&b1, &b3), "unchanged b must be reused");
+
+        // 只改 seq（重排）：Arc 不变、序列按新 seq 重排。
+        let mut reordered = changed.clone();
+        reordered[0].seq = 1;
+        reordered[1].seq = 0;
+        let fourth = build_from_specs(&reordered, &registry, &cache).unwrap();
+        assert!(Arc::ptr_eq(&a3, &instance_arc(&fourth, "a")));
+        assert!(Arc::ptr_eq(&b3, &instance_arc(&fourth, "b")));
+        let order: Vec<&str> = fourth
+            .steps()
+            .iter()
+            .filter(|step| step.id.kind.as_ref() == "signer")
+            .map(|step| step.id.instance.as_ref())
+            .collect();
+        assert_eq!(order, ["b", "a"]);
+    }
+
+    #[test]
+    fn disabled_instance_evicts_cache_and_reenable_rebuilds() {
+        let registry = signer_registry();
+        let cache = new_capability_cache();
+        let specs = vec![
+            ext_spec("signer", "a", 0, "one"),
+            ext_spec("signer", "b", 1, "two"),
+        ];
+        let first = build_from_specs(&specs, &registry, &cache).unwrap();
+        let b1 = instance_arc(&first, "b");
+
+        let mut disabled = specs.clone();
+        disabled[1].enabled = false;
+        let second = build_from_specs(&disabled, &registry, &cache).unwrap();
+        assert!(
+            second
+                .steps()
+                .iter()
+                .all(|step| step.id.instance.as_ref() != "b"),
+            "disabled instance must not enter the step sequence"
+        );
+        let b_id = CapabilityId::extension("signer", "b");
+        assert!(
+            !cache.lock().unwrap().contains_key(&b_id),
+            "successful build must evict the disabled instance"
+        );
+
+        let third = build_from_specs(&specs, &registry, &cache).unwrap();
+        assert!(
+            !Arc::ptr_eq(&b1, &instance_arc(&third, "b")),
+            "re-enabling after eviction must rebuild"
+        );
+    }
+
+    #[test]
+    fn capability_specs_drive_config_hash_without_cleartext() {
+        let cache = new_capability_cache();
+        let compile_with = |specs: Vec<CapabilityInstanceSpec>| {
+            crate::config::compile(&crate::config::EngineConfig {
+                capabilities: specs,
+                capability_registry: Arc::new(signer_registry()),
+                capability_cache: cache.clone(),
+                ..crate::config::EngineConfig::default()
+            })
+            .unwrap()
+        };
+        let base = vec![
+            ext_spec("signer", "a", 0, "sentinel-secret-xyz"),
+            ext_spec("signer", "b", 1, "two"),
+        ];
+        let compiled = compile_with(base.clone());
+        let a1 = instance_arc(&compiled.pipeline, "a");
+
+        // 数组重排改 hash，但实例不重建（digest 不含位置/seq）。须在下面
+        // 两次变更编译（合法重建/淘汰 a、b）之前断言与 a1 同一 Arc。
+        let reordered = compile_with(vec![base[1].clone(), base[0].clone()]);
+        assert_ne!(reordered.config_hash, compiled.config_hash);
+        assert!(Arc::ptr_eq(&a1, &instance_arc(&reordered.pipeline, "a")));
+
+        let mut secret_changed = base.clone();
+        secret_changed[0] = ext_spec("signer", "a", 0, "sentinel-changed");
+        assert_ne!(
+            compile_with(secret_changed).config_hash,
+            compiled.config_hash
+        );
+
+        let mut flipped = base.clone();
+        flipped[1].enabled = false;
+        assert_ne!(compile_with(flipped).config_hash, compiled.config_hash);
+    }
+
+    #[test]
+    fn apply_unknown_kind_keeps_old_snapshot_hash() {
+        let fx = fixture_inner("apply-unknown-kind", None);
+        let before = fx.cfg.config_hash.clone();
+        let err = fx
+            ._instance
+            .apply_config(crate::config::EngineConfig {
+                capabilities: vec![ext_spec("ghost", "one", 0, "sentinel-secret-xyz")],
+                ..crate::config::EngineConfig::default()
+            })
+            .expect_err("unknown kind must reject apply");
+        assert_eq!(err.code, crate::ErrorCode::InvalidConfig);
+        assert!(
+            !err.message.contains("sentinel-secret-xyz"),
+            "{}",
+            err.message
+        );
+        assert_eq!(fx._instance.status().config_hash, before);
+        assert_eq!(fx.shared.configs.load_full().config_hash, before);
+    }
+
+    // ── SignerDouble 双 signer worked example（S2，测试替身；公开装配面
+    // 等价替身在 tests/data_plane.rs signer_face，真写头走 pub ctx 面）──
+    //
+    // 真实 wps3 签名算法无规格（设计 §7.7 只有 algorithm 字面量），本替身
+    // 只证明机制：自持 header/on_error/secret 派生签名 + fail 开关 + 建造
+    // 计数。签名值 = sha256(secret) hex 截面派生，不含明文 secret。
+    // 不扩展 TestCap（无 on_error 字段）：同 kind 双实例的 Fail/Skip 分化
+    // 只能由实例自持 policy 表达。
+
+    struct SignerDouble {
+        header: String,
+        policy: OnError,
+        signature: String,
+        fail: Arc<std::sync::atomic::AtomicBool>,
+        anchor: Anchor,
+        body_writer: bool,
+    }
+
+    impl SignerDouble {
+        fn new(header: &str, policy: OnError, secret: &str) -> Self {
+            SignerDouble {
+                header: header.to_string(),
+                policy,
+                signature: crate::sha256::hex(secret.as_bytes()),
+                fail: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                anchor: Anchor::PostBody,
+                body_writer: false,
+            }
+        }
+
+        fn set_fail(&self, on: bool) {
+            self.fail.store(on, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[async_trait]
+    impl Capability for SignerDouble {
+        fn kind(&self) -> &str {
+            "signer"
+        }
+        fn writes(&self) -> WriteSet {
+            if self.body_writer {
+                WriteSet::new(vec![WriteClaim::exclusive(Field::RequestBody)])
+            } else {
+                WriteSet::new(vec![WriteClaim::keyed(
+                    Field::Header,
+                    &self.header,
+                    Mode::Replace,
+                )])
+            }
+        }
+        fn anchor(&self) -> Anchor {
+            self.anchor
+        }
+        fn error_policy(&self) -> OnError {
+            self.policy
+        }
+        async fn on_request(&self, ctx: &mut RequestCtx<'_>) -> Result<Control, Fault> {
+            // 先写头再判 fail：Skip 路径靠回滚撤掉本步写、Fail 路径同样
+            // 回滚——两条轨迹断言都以「写过又被撤」为前提。
+            ctx.set_header(&self.header, &self.signature)
+                .map_err(|e| Fault::new(502, e.to_string()))?;
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Fault::new(502, "signer-boom"));
+            }
+            Ok(Control::Continue)
+        }
+    }
+
+    fn signer_step(double: Arc<SignerDouble>, instance: &str, seq: u32) -> Step {
+        Step::extension("signer", instance, seq, None, double)
+    }
+
+    struct SignerFactory {
+        builds: Arc<Mutex<BTreeMap<String, usize>>>,
+    }
+
+    impl CapabilityFactory for SignerFactory {
+        fn build(&self, spec: &CapabilityInstanceSpec) -> Result<Arc<dyn Capability>, String> {
+            *self
+                .builds
+                .lock()
+                .unwrap()
+                .entry(spec.instance.clone())
+                .or_default() += 1;
+            let header = spec
+                .config
+                .get("header")
+                .map(String::as_str)
+                .unwrap_or("x-signature");
+            let secret = spec.secrets.get("sk").unwrap_or_default();
+            Ok(Arc::new(SignerDouble::new(header, spec.on_error, secret)))
+        }
+
+        fn required_secrets(&self) -> &'static [&'static str] {
+            &["sk"]
+        }
+    }
+
+    fn signer_registry_with_counts() -> (CapabilityRegistry, Arc<Mutex<BTreeMap<String, usize>>>) {
+        let builds = Arc::new(Mutex::new(BTreeMap::new()));
+        let mut registry = CapabilityRegistry::new();
+        registry
+            .register(
+                "signer",
+                Arc::new(SignerFactory {
+                    builds: builds.clone(),
+                }),
+            )
+            .expect("signer registration must pass");
+        (registry, builds)
+    }
+
+    fn signer_spec(
+        instance: &str,
+        header: &str,
+        policy: OnError,
+        seq: u32,
+        secret: &str,
+        enabled: bool,
+    ) -> CapabilityInstanceSpec {
+        CapabilityInstanceSpec {
+            kind: "signer".to_string(),
+            instance: instance.to_string(),
+            anchor: Anchor::PostBody,
+            on_error: policy,
+            enabled,
+            seq,
+            budget_ms: Some(100),
+            config: BTreeMap::from([("header".to_string(), header.to_string())]),
+            secrets: CapabilitySecrets::new(BTreeMap::from([(
+                "sk".to_string(),
+                secret.to_string(),
+            )])),
+        }
+    }
+
+    #[test]
+    fn dual_signer_different_headers_assemble_ok() {
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        let b = Arc::new(SignerDouble::new("x-signature", OnError::Skip, "sk-b"));
+        let pipeline = assemble(vec![
+            signer_step(a, "signer-a", 0),
+            signer_step(b, "signer-b", 1),
+        ])
+        .expect("different-key Replace claims must assemble");
+        let ids: Vec<String> = pipeline.steps().iter().map(|s| s.id.to_string()).collect();
+        assert!(ids.contains(&"signer/signer-a".to_string()));
+        assert!(ids.contains(&"signer/signer-b".to_string()));
+
+        // build_from_specs 工厂路径同构：config.header 决定各声明哪一头。
+        let (registry, builds) = signer_registry_with_counts();
+        let pipeline = build_from_specs(
+            &[
+                signer_spec("signer-a", "authorization", OnError::Fail, 0, "sk-a", true),
+                signer_spec("signer-b", "x-signature", OnError::Skip, 1, "sk-b", true),
+            ],
+            &registry,
+            &new_capability_cache(),
+        )
+        .expect("factory-built dual signer must assemble");
+        assert_eq!(
+            pipeline
+                .steps()
+                .iter()
+                .filter(|s| s.id.kind.as_ref() == "signer")
+                .count(),
+            2
+        );
+        let builds = builds.lock().unwrap();
+        assert_eq!(builds.get("signer-a"), Some(&1));
+        assert_eq!(builds.get("signer-b"), Some(&1));
+    }
+
+    #[test]
+    fn dual_signer_same_header_replace_rejected_naming_both() {
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        let b = Arc::new(SignerDouble::new("authorization", OnError::Skip, "sk-b"));
+        let err = assemble(vec![
+            signer_step(a, "signer-a", 0),
+            signer_step(b, "signer-b", 1),
+        ])
+        .expect_err("same-key Replace from both instances must fail");
+        assert!(
+            err.contains("signer/signer-a") && err.contains("signer/signer-b"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn signer_request_body_writer_at_pre_body_rejected() {
+        let mut double = SignerDouble::new("authorization", OnError::Fail, "sk-a");
+        double.anchor = Anchor::PreBody;
+        double.body_writer = true;
+        let err = assemble(vec![signer_step(Arc::new(double), "signer-a", 0)])
+            .expect_err("RequestBody writer at PreBody must fail");
+        assert!(err.contains("signer/signer-a"), "{err}");
+    }
+
+    #[test]
+    fn duplicate_signer_instance_rejected() {
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        let err = assemble(vec![
+            signer_step(a.clone(), "signer-a", 0),
+            signer_step(a, "signer-a", 1),
+        ])
+        .expect_err("duplicate (signer, signer-a) must fail");
+        assert!(err.contains("signer/signer-a"), "{err}");
+    }
+
+    #[test]
+    fn unknown_signer_kind_rejected_naming_kind_and_instance() {
+        let (registry, _) = signer_registry_with_counts();
+        let mut spec = signer_spec(
+            "signer-c",
+            "authorization",
+            OnError::Fail,
+            0,
+            "sentinel-sk",
+            true,
+        );
+        spec.kind = "signer-ghost".to_string();
+        let err = build_from_specs(&[spec], &registry, &new_capability_cache())
+            .expect_err("unknown kind must reject the whole build");
+        assert!(
+            err.contains("signer-ghost") && err.contains("signer-c"),
+            "{err}"
+        );
+        assert!(!err.contains("sentinel-sk"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn dual_signer_success_trajectory_and_headers() {
+        let fx = fixture("signer-ok");
+        let mut ctx = RequestCtx::new(&fx.shared, fx.cfg.clone(), head(), &fx.origin);
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        let b = Arc::new(SignerDouble::new("x-signature", OnError::Skip, "sk-b"));
+        let sig_a = a.signature.clone();
+        let sig_b = b.signature.clone();
+        assemble(vec![
+            signer_step(a.clone(), "signer-a", 0),
+            signer_step(b.clone(), "signer-b", 1),
+        ])
+        .expect("dual signer assembly must pass");
+        run_step_inbound(&signer_step(a, "signer-a", 0), &mut ctx)
+            .await
+            .expect("signer-a must continue");
+        run_step_inbound(&signer_step(b, "signer-b", 1), &mut ctx)
+            .await
+            .expect("signer-b must continue");
+        assert_eq!(ctx.header("authorization"), Some(sig_a.as_str()));
+        assert_eq!(ctx.header("x-signature"), Some(sig_b.as_str()));
+        let payloads = step_payloads(&fx.traj);
+        assert_eq!(
+            verdicts_for_instance(&payloads, "signer", "signer-a"),
+            ["continue"]
+        );
+        assert_eq!(
+            verdicts_for_instance(&payloads, "signer", "signer-b"),
+            ["continue"]
+        );
+        for instance in ["signer-a", "signer-b"] {
+            let p = payloads
+                .iter()
+                .find(|p| {
+                    p.pointer("/capability/instance").and_then(|v| v.as_str()) == Some(instance)
+                })
+                .unwrap_or_else(|| panic!("{instance} payload must exist"));
+            assert!(
+                p.pointer("/detail").is_some_and(|d| d.is_null()),
+                "detail null: {p}"
+            );
+            let writes = p
+                .get("writes")
+                .and_then(|w| w.as_array())
+                .expect("writes array");
+            assert!(
+                writes.iter().any(|w| w.as_str() == Some("header")),
+                "writes: {p}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn signer_fail_and_skip_policies_diverge_in_trajectory() {
+        // Fail：signer-a 写头后失败 → run_step_inbound 返 Err、verdict=error、写回滚。
+        let fx = fixture("signer-fail");
+        let mut ctx = RequestCtx::new(&fx.shared, fx.cfg.clone(), head(), &fx.origin);
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        a.set_fail(true);
+        let fault = run_step_inbound(&signer_step(a, "signer-a", 0), &mut ctx)
+            .await
+            .expect_err("Fail policy must surface the fault");
+        assert_eq!(fault.status, 502);
+        assert_eq!(
+            ctx.header("authorization"),
+            None,
+            "failed step writes roll back"
+        );
+        assert_eq!(
+            verdicts_for_instance(&step_payloads(&fx.traj), "signer", "signer-a"),
+            ["error"]
+        );
+
+        // Skip：signer-b 写头后失败 → Continue、verdict=skipped、B 写回滚、
+        // 先行的 signer-a 写保留（policy 取自实例对象）。
+        let fx = fixture("signer-skip");
+        let mut ctx = RequestCtx::new(&fx.shared, fx.cfg.clone(), head(), &fx.origin);
+        let a = Arc::new(SignerDouble::new("authorization", OnError::Fail, "sk-a"));
+        let sig_a = a.signature.clone();
+        let b = Arc::new(SignerDouble::new("x-signature", OnError::Skip, "sk-b"));
+        b.set_fail(true);
+        run_step_inbound(&signer_step(a, "signer-a", 0), &mut ctx)
+            .await
+            .expect("signer-a must continue");
+        let control = run_step_inbound(&signer_step(b, "signer-b", 1), &mut ctx)
+            .await
+            .expect("Skip policy must continue");
+        assert!(matches!(control, Control::Continue));
+        assert_eq!(
+            ctx.header("authorization"),
+            Some(sig_a.as_str()),
+            "A write survives"
+        );
+        assert_eq!(ctx.header("x-signature"), None, "B write rolled back");
+        let payloads = step_payloads(&fx.traj);
+        assert_eq!(
+            verdicts_for_instance(&payloads, "signer", "signer-a"),
+            ["continue"]
+        );
+        assert_eq!(
+            verdicts_for_instance(&payloads, "signer", "signer-b"),
+            ["skipped"]
+        );
+    }
+
+    /// 回显请求头的迷你上游（S2）：把收到的头逐行写回正文，供断言签名头
+    /// 真的到达上游。此处是 crate 内 HTTP 证据；公开装配面等价证据在
+    /// tests/data_plane.rs 的 signer_backend_face（外部替身真写头）。
+    async fn spawn_echo_headers_origin() -> u16 {
+        use tokio::io::AsyncWriteExt as _;
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut tcp, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(&mut tcp);
+                    let Ok(Some(head)) = crate::http::read_head(&mut reader).await else {
+                        return;
+                    };
+                    let text = head
+                        .headers
+                        .iter()
+                        .map(|(name, value)| format!("{name}: {value}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                        text.len()
+                    );
+                    let _ = tcp.write_all(response.as_bytes()).await;
+                    let _ = tcp.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn signer_headers_reach_origin_over_http() {
+        use std::net::{IpAddr, Ipv4Addr};
+        use tokio::net::TcpListener;
+        // D18 披露：签名值是替身派生值（sha256(sk) hex），回显仅发生在
+        // 本机测试上游；capture=false，不入抓包记录面。
+        let origin_port = spawn_echo_headers_origin().await;
+        let dir = std::env::temp_dir().join(format!("envboard-signer-http-{}", std::process::id()));
+        let (ca, _) = crate::ca::SharedCa::load_or_create(&dir).unwrap();
+        let (registry, _builds) = signer_registry_with_counts();
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let recorder = Arc::new(crate::trajectory::TrajectoryRecorder::start(Arc::new(
+            crate::NullLineWriter,
+        )));
+        let config = crate::config::EngineConfig {
+            listen: crate::proxy::Listen::new(IpAddr::V4(Ipv4Addr::LOCALHOST), proxy_port),
+            capability_registry: Arc::new(registry),
+            capabilities: vec![
+                signer_spec("signer-a", "authorization", OnError::Fail, 0, "sk-a", true),
+                signer_spec("signer-b", "x-signature", OnError::Skip, 1, "sk-b", true),
+            ],
+            ..crate::config::EngineConfig::default()
+        };
+        let instance = crate::engine::EngineInstance::start(
+            config.clone(),
+            crate::ca::CaStore::new(ca),
+            recorder,
+            Arc::new(crate::NullLineWriter),
+            1,
+        )
+        .unwrap();
+        let status = instance.wait_until_settled(Duration::from_secs(5));
+        assert_eq!(status.state, crate::engine::EngineState::Running);
+
+        let sig_a = crate::sha256::hex(b"sk-a");
+        let sig_b = crate::sha256::hex(b"sk-b");
+        async fn do_request(proxy_port: u16, origin_port: u16) -> String {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            use tokio::net::TcpStream;
+            let mut socket = TcpStream::connect(("127.0.0.1", proxy_port)).await.unwrap();
+            socket
+                .write_all(
+                    format!(
+                        "GET http://127.0.0.1:{origin_port}/x HTTP/1.1\r\nHost: svc.test\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let mut out = Vec::new();
+            socket.read_to_end(&mut out).await.unwrap();
+            String::from_utf8_lossy(&out).into_owned()
+        }
+        let first = do_request(proxy_port, origin_port).await;
+        assert!(first.starts_with("HTTP/1.1 200"), "{first}");
+        assert!(
+            first.contains(&format!("authorization: {sig_a}")),
+            "{first}"
+        );
+        assert!(first.contains(&format!("x-signature: {sig_b}")), "{first}");
+
+        // 未知 kind 热更被拒后，旧快照继续服务：签名头仍到达上游。
+        let mut rejected = config.clone();
+        rejected.capabilities = vec![{
+            let mut spec = signer_spec("signer-c", "authorization", OnError::Fail, 0, "sk-c", true);
+            spec.kind = "signer-ghost".to_string();
+            spec
+        }];
+        let err = instance
+            .apply_config(rejected)
+            .expect_err("unknown kind must reject");
+        assert_eq!(err.code, crate::ErrorCode::InvalidConfig);
+        let second = do_request(proxy_port, origin_port).await;
+        assert!(second.starts_with("HTTP/1.1 200"), "{second}");
+        assert!(
+            second.contains(&format!("authorization: {sig_a}")),
+            "{second}"
+        );
+
+        instance.stop().unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     // ── RequestCtx 双视图（P0-4）──
     /// 捕获型轨迹写者（裁决 3：§4.8 verdict 真断言的注入面）。
     #[derive(Debug, Default)]
@@ -1949,6 +3031,27 @@ mod tests {
         payloads
             .iter()
             .filter(|p| p.pointer("/capability/kind").and_then(|v| v.as_str()) == Some(kind))
+            .filter_map(|p| {
+                p.get("verdict")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .collect()
+    }
+
+    /// 按 (kind, instance) 对过滤的 verdict（S2 双 signer 同 kind 双实例
+    /// 必须按对区分，只按 kind 过滤会把 a/b 混成一条）。
+    pub(crate) fn verdicts_for_instance(
+        payloads: &[serde_json::Value],
+        kind: &str,
+        instance: &str,
+    ) -> Vec<String> {
+        payloads
+            .iter()
+            .filter(|p| {
+                p.pointer("/capability/kind").and_then(|v| v.as_str()) == Some(kind)
+                    && p.pointer("/capability/instance").and_then(|v| v.as_str()) == Some(instance)
+            })
             .filter_map(|p| {
                 p.get("verdict")
                     .and_then(|v| v.as_str())

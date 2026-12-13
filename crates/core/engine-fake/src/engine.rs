@@ -5,6 +5,11 @@
 //! 故障注入用旋钮直写报告（live 断言里"实例崩溃"类用例从 SIGKILL 改到这里，
 //! 是契约迁移的一部分）。
 //!
+//! 注意（S1）：fake 只吃 `EngineSpec::hashable_json` 算回执，不 compile、
+//! 不建能力实例、不拒未知 kind。经 `prepare_with` 注入的 fake 路径绝不
+//! 冒充真引擎的拒绝/重建语义——一切拒绝与实例复用（ptr_eq）证据只认
+//! 真 `EngineBackend` / `EngineInstance` 整链。
+//!
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -263,6 +268,7 @@ mod tests {
             trajectory: None,
             capture: false,
             capture_budget: 0,
+            capabilities: Vec::new(),
         }
     }
 

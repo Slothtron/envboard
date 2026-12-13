@@ -94,6 +94,7 @@ impl Manager {
             trajectory: self.trajectory_writer(environment.name()),
             capture: environment.capture(),
             capture_budget: self.config.capture_budget,
+            capabilities: Vec::new(),
         }
     }
 

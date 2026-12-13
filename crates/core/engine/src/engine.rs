@@ -154,6 +154,9 @@ pub(crate) struct Shared {
     pub(crate) trajectory: Arc<crate::trajectory::TrajectoryRecorder>,
     /// 抓包会话缓冲（实例生命周期；停止/重启即消失）。
     pub(crate) capture: crate::capture::CaptureBuffer,
+    /// 扩展能力实例缓存（随实例生命周期；快照换入不重建同一 digest
+    /// 的实例，在途请求的 Arc 克隆不受淘汰影响）。
+    pub(crate) capability_cache: crate::pipeline::CapabilityCache,
     /// 共享 CA 的当前值（重新签发即整体换入，下一次 CONNECT 生效）。
     ca: crate::ca::CaStore,
     strict: Arc<rustls::ClientConfig>,
@@ -180,6 +183,11 @@ impl EngineInstance {
         log_writer: Arc<dyn LineWriter>,
         capture_session_id: u64,
     ) -> Result<Self, Error> {
+        // cache 先行：同一 Arc 注入 config 供 compile 建造/复用，再移入
+        // Shared 字面量——解开 compile 先于 Shared 的顺序，start 签名不变。
+        let mut config = config;
+        let capability_cache = crate::pipeline::new_capability_cache();
+        config.capability_cache = capability_cache.clone();
         let compiled = config::compile(&config)?;
         let hash = compiled.config_hash.clone();
         let bound = compiled.listen;
@@ -198,6 +206,7 @@ impl EngineInstance {
                 },
                 config.capture_notify.clone(),
             ),
+            capability_cache,
             ca,
             strict: tls::strict_upstream_client_config()?,
             permissive: tls::permissive_upstream_client_config()?,
@@ -232,7 +241,10 @@ impl EngineInstance {
 
     /// 同步热更新：编译通过即整套换入，返回新 config_hash；编译失败即 Err，
     /// 线上旧快照继续服务。listen 是停机字段，改它必须先重启实例。
-    pub fn apply_config(&self, config: EngineConfig) -> Result<String, Error> {
+    pub fn apply_config(&self, mut config: EngineConfig) -> Result<String, Error> {
+        // 强制以 Shared 的 cache 覆盖入参 cache：apply 复用同一批实例
+        // 对象（快照换入不重建），入参自带的新空 cache 只会被弃用。
+        config.capability_cache = self.shared.capability_cache.clone();
         let compiled = config::compile(&config)?;
         if compiled.listen != self.shared.bound {
             return Err(Error::new(

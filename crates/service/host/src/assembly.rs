@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use envboard_admin::AdminService;
 use envboard_engine::ca::CaStore;
-use envboard_engine::{CaOutcome, EngineBackend, Error, ErrorCode, ProxyEngine, SharedCa};
+use envboard_engine::{
+    CaOutcome, CapabilityRegistry, EngineBackend, Error, ErrorCode, ProxyEngine, SharedCa,
+};
 use envboard_manager::infra::{RealFiles, SocketPortProbe, StderrLogger, SystemClock};
 use envboard_manager::{Manager, ManagerConfig, SqliteStateRepo, StateRepo};
 
@@ -99,7 +101,11 @@ fn build_engine(config: &ManagerConfig) -> Result<Assembled, Error> {
     // 引擎与界面共用同一份「当前 CA」：重新签发时两边看到的是同一张。
     let store = CaStore::new(ca);
     let control = CaControl::new(store.clone(), config.confdir.clone());
-    Ok((Arc::new(EngineBackend::new(store)), Some(control), warnings))
+    // 扩展能力注册表容器在此唯一装配（具体 kind 实现归后续切片）；
+    // 空注册表时 `build_from_specs` 对未知 kind 响亮拒绝，不静默跳过。
+    let registry = CapabilityRegistry::new();
+    let backend = EngineBackend::new(store).with_capability_registry(Arc::new(registry));
+    Ok((Arc::new(backend), Some(control), warnings))
 }
 
 /// 管理器构造（含单实例锁）+ Admin 门面。引擎由此处注入，所以真装配与测试注入

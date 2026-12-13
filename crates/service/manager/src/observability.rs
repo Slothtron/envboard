@@ -28,6 +28,9 @@ pub fn capabilities_v3() -> CoreCapabilities {
         shared_ca: true,
         // 已知限制：数据面 v1 只有 HTTP/1.1（ALPN 只协商 h1）。
         http1_only: true,
+        // 机制位：固定管道与扩展实例建造机制恒在（空注册表亦真）。
+        request_pipeline: true,
+        extensions: true,
     }
 }
 

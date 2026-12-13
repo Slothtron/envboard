@@ -72,6 +72,8 @@ pub struct EngineBackend {
     recorders: Mutex<BTreeMap<String, RecorderSlot>>,
     /// 抓包入队通知（S3）。注册晚于实例启动时，下一次 start 才带上——如实，不追认。
     capture_notify: Mutex<Option<crate::capture::CaptureWatch>>,
+    /// 扩展能力工厂注册表（宿主装配面注入；默认空表）。
+    capability_registry: Arc<crate::pipeline::CapabilityRegistry>,
 }
 
 impl EngineBackend {
@@ -82,6 +84,18 @@ impl EngineBackend {
             starts: tokio::sync::Mutex::new(()),
             recorders: Mutex::new(BTreeMap::new()),
             capture_notify: Mutex::new(None),
+            capability_registry: Arc::new(crate::pipeline::CapabilityRegistry::new()),
+        }
+    }
+
+    /// 注入扩展能力工厂注册表（构造链；组合根唯一调用点）。
+    pub fn with_capability_registry(
+        self,
+        registry: Arc<crate::pipeline::CapabilityRegistry>,
+    ) -> Self {
+        EngineBackend {
+            capability_registry: registry,
+            ..self
         }
     }
 
@@ -159,6 +173,7 @@ impl EngineBackend {
 fn spec_to_config(
     spec: &EngineSpec,
     capture_notify: Option<crate::capture::CaptureNotify>,
+    registry: Arc<crate::pipeline::CapabilityRegistry>,
 ) -> EngineConfig {
     // 日志/轨迹写者不在此：log 是启动期实例级字段（Shared），trajectory
     // 泵随 RecorderSlot 同寿命；apply 经此函数换快照，永不接管写者。
@@ -174,6 +189,11 @@ fn spec_to_config(
         capture: spec.capture,
         capture_budget: spec.capture_budget,
         capture_notify,
+        capability_registry: registry,
+        capabilities: spec.capabilities.clone(),
+        // 占位新 cache：start 先行新建并覆盖、apply 入口以 Shared 覆盖，
+        // 本字段永不被当作复用源。
+        capability_cache: crate::pipeline::new_capability_cache(),
     }
 }
 
@@ -236,6 +256,7 @@ impl ProxyEngine for EngineBackend {
             spec_to_config(
                 &spec,
                 self.notify_for(&env),
+                self.capability_registry.clone(),
             ),
             self.ca.clone(),
             recorder,
@@ -282,6 +303,7 @@ impl ProxyEngine for EngineBackend {
         engine.apply_config(spec_to_config(
             &spec,
             self.notify_for(&handle.env),
+            self.capability_registry.clone(),
         ))?;
         let receipt = receipt_of(&spec);
         *entry.receipt.lock().unwrap() = receipt.clone();
@@ -448,9 +470,240 @@ mod tests {
             trajectory: None,
             capture: false,
             capture_budget: 0,
+            capabilities: Vec::new(),
         }
     }
 
+    fn cap_spec(
+        instance: &str,
+        secret: &str,
+        enabled: bool,
+        seq: u32,
+    ) -> crate::pipeline::CapabilityInstanceSpec {
+        crate::pipeline::CapabilityInstanceSpec {
+            kind: "signer".to_string(),
+            instance: instance.to_string(),
+            anchor: crate::pipeline::Anchor::PreBody,
+            on_error: crate::pipeline::OnError::Fail,
+            enabled,
+            seq,
+            budget_ms: Some(10),
+            config: std::collections::BTreeMap::from([("mode".to_string(), "x".to_string())]),
+            secrets: crate::pipeline::CapabilitySecrets::new(std::collections::BTreeMap::from([(
+                "sk".to_string(),
+                secret.to_string(),
+            )])),
+        }
+    }
+
+    /// receipt（sha256(hashable_json)）覆盖 capabilities 摘要：enabled
+    /// 翻转、数组重排、只改 secret 三者均改回执，明文永不进序列化。
+    #[test]
+    fn receipt_covers_capability_summaries_without_cleartext() {
+        let mut base = spec(18099);
+        base.capabilities = vec![
+            cap_spec("a", "sentinel-secret-xyz", true, 0),
+            cap_spec("b", "two", true, 1),
+        ];
+        let receipt = receipt_of(&base);
+        let json = base.hashable_json();
+        assert!(json.contains("\"capabilities\""), "{json}");
+        assert!(!json.contains("sentinel-secret-xyz"), "{json}");
+
+        let mut secret_changed = base.clone();
+        secret_changed.capabilities[0] = cap_spec("a", "sentinel-changed", true, 0);
+        assert_ne!(receipt_of(&secret_changed), receipt);
+
+        let mut flipped = base.clone();
+        flipped.capabilities[1].enabled = false;
+        assert_ne!(receipt_of(&flipped), receipt);
+
+        let mut reordered = base.clone();
+        reordered.capabilities.reverse();
+        assert_ne!(receipt_of(&reordered), receipt);
+    }
+
+    // ── 双 signer e2e（S2）：只认真 EngineBackend/EngineInstance 整链 ──
+    // ptr_eq 证据须读快照内的 Step.capability，故落点在本模块测试（可达
+    // entries → shared_handle）；fake 路径不冒充此语义（见 engine-fake 头注）。
+
+    struct SignerStub {
+        policy: crate::pipeline::OnError,
+    }
+
+    #[async_trait]
+    impl crate::pipeline::Capability for SignerStub {
+        fn kind(&self) -> &str {
+            "signer"
+        }
+        fn anchor(&self) -> crate::pipeline::Anchor {
+            crate::pipeline::Anchor::PostBody
+        }
+        fn error_policy(&self) -> crate::pipeline::OnError {
+            self.policy
+        }
+    }
+
+    struct CountingSignerFactory {
+        builds: Arc<Mutex<BTreeMap<String, u64>>>,
+    }
+
+    impl crate::pipeline::CapabilityFactory for CountingSignerFactory {
+        fn build(
+            &self,
+            spec: &crate::pipeline::CapabilityInstanceSpec,
+        ) -> Result<Arc<dyn crate::pipeline::Capability>, String> {
+            *self
+                .builds
+                .lock()
+                .unwrap()
+                .entry(spec.instance.clone())
+                .or_default() += 1;
+            Ok(Arc::new(SignerStub {
+                policy: spec.on_error,
+            }))
+        }
+    }
+
+    fn signer_instance(
+        kind: &str,
+        instance: &str,
+        seq: u32,
+        secret: &str,
+    ) -> crate::pipeline::CapabilityInstanceSpec {
+        crate::pipeline::CapabilityInstanceSpec {
+            kind: kind.to_string(),
+            instance: instance.to_string(),
+            anchor: crate::pipeline::Anchor::PostBody,
+            on_error: crate::pipeline::OnError::Fail,
+            enabled: true,
+            seq,
+            budget_ms: Some(100),
+            config: BTreeMap::from([("header".to_string(), "x-signature".to_string())]),
+            secrets: crate::pipeline::CapabilitySecrets::new(BTreeMap::from([(
+                "sk".to_string(),
+                secret.to_string(),
+            )])),
+        }
+    }
+
+    fn signer_arc(
+        backend: &EngineBackend,
+        env: &str,
+        instance: &str,
+    ) -> Arc<dyn crate::pipeline::Capability> {
+        let entries = backend.entries.lock().unwrap();
+        let engine = entries
+            .get(env)
+            .and_then(|e| e.engine.as_ref())
+            .expect("live engine");
+        let compiled = engine.shared_handle().configs.load_full();
+        compiled
+            .pipeline
+            .steps()
+            .iter()
+            .find(|s| s.id.instance.as_ref() == instance)
+            .unwrap_or_else(|| panic!("instance {instance} must be in snapshot"))
+            .capability
+            .clone()
+    }
+
+    /// 热更只改 signer-a 的 sk：工厂计数 a+1、b 不变，b 的 Step.capability
+    /// Arc::ptr_eq 不变；未知 kind apply 整次拒绝且旧快照（hash/epoch）不变。
+    /// 设计 §7.7 字面「同一环境两者都重建」与 B1「只重建 a」矛盾处，取 B1。
+    #[tokio::test]
+    async fn signer_apply_rebuilds_only_changed_instance() {
+        let dir = std::env::temp_dir().join(format!("envboard-signer-e2e-{}", std::process::id()));
+        let (ca, _) = crate::ca::SharedCa::load_or_create(&dir).unwrap();
+        let builds = Arc::new(Mutex::new(BTreeMap::new()));
+        let mut registry = crate::pipeline::CapabilityRegistry::new();
+        registry
+            .register(
+                "signer",
+                Arc::new(CountingSignerFactory {
+                    builds: builds.clone(),
+                }),
+            )
+            .unwrap();
+        let backend =
+            EngineBackend::new(CaStore::new(ca)).with_capability_registry(Arc::new(registry));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let mut spec1 = spec(port);
+        spec1.capabilities = vec![
+            signer_instance("signer", "signer-a", 0, "sk-a-sentinel"),
+            signer_instance("signer", "signer-b", 1, "sk-b-sentinel"),
+        ];
+        let handle = backend
+            .start("signer-e2e".to_string(), spec1.clone())
+            .await
+            .unwrap();
+        for _ in 0..250 {
+            if !matches!(backend.report(&handle).state, InstanceState::Starting) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(backend.report(&handle).state, InstanceState::Running);
+        {
+            let builds = builds.lock().unwrap();
+            assert_eq!(builds.get("signer-a"), Some(&1));
+            assert_eq!(builds.get("signer-b"), Some(&1));
+        }
+        let (a1, b1) = (
+            signer_arc(&backend, "signer-e2e", "signer-a"),
+            signer_arc(&backend, "signer-e2e", "signer-b"),
+        );
+        let receipt1 = backend.report(&handle).config_hash;
+        assert!(!spec1.hashable_json().contains("sk-a-sentinel"));
+
+        // 只改 a 的 sk：a 重建、b 复用同一 Arc；回执随之变化。
+        let mut spec2 = spec1.clone();
+        spec2.capabilities[0] = signer_instance("signer", "signer-a", 0, "sk-a-changed");
+        let receipt2 = backend.apply(&handle, spec2.clone()).unwrap();
+        assert_ne!(receipt2, receipt1);
+        assert!(!spec2.hashable_json().contains("sk-a-changed"));
+        {
+            let builds = builds.lock().unwrap();
+            assert_eq!(builds.get("signer-a"), Some(&2), "a rebuilt once");
+            assert_eq!(builds.get("signer-b"), Some(&1), "b untouched");
+        }
+        assert!(!Arc::ptr_eq(
+            &a1,
+            &signer_arc(&backend, "signer-e2e", "signer-a")
+        ));
+        assert!(Arc::ptr_eq(
+            &b1,
+            &signer_arc(&backend, "signer-e2e", "signer-b")
+        ));
+
+        // 未知 kind apply：整次拒绝、旧快照 hash/epoch 与实例不变。
+        let report2 = backend.report(&handle);
+        let mut spec3 = spec2.clone();
+        spec3.capabilities = vec![signer_instance(
+            "signer-ghost",
+            "signer-c",
+            0,
+            "sk-c-sentinel",
+        )];
+        let err = backend
+            .apply(&handle, spec3)
+            .expect_err("unknown kind must reject apply");
+        assert_eq!(err.code, ErrorCode::InvalidConfig);
+        assert!(!err.message.contains("sk-c-sentinel"), "{}", err.message);
+        let report3 = backend.report(&handle);
+        assert_eq!(report3.config_hash, report2.config_hash);
+        assert_eq!(report3.epoch, report2.epoch);
+        assert!(Arc::ptr_eq(
+            &b1,
+            &signer_arc(&backend, "signer-e2e", "signer-b")
+        ));
+
+        backend.stop(&handle).await.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     /// 超时不移除 Entry、不把状态改成 stopped；重试才真正收尾。
     #[tokio::test]

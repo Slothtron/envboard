@@ -74,6 +74,12 @@ pub struct CoreCapabilities {
     /// 数据面只实现 HTTP/1.1（ALPN 只协商 h1；强制 h2 的客户端会失败）。
     /// 这是**登记过的已知限制**，不是静默降级 —— README 必须随包披露。
     pub http1_only: bool,
+    /// 固定请求管道 + 内置步存在（机制位，不是登记位）。
+    pub request_pipeline: bool,
+    /// 真 backend 经 `CapabilityRegistry` + `build_from_specs` 可建扩展
+    /// 实例并响亮拒未知 kind。注册表为空亦为真——只证明机制在，不表示
+    /// 任何具体 kind 已注册。禁止界面按 core 名分支。
+    pub extensions: bool,
 }
 
 #[cfg(test)]
