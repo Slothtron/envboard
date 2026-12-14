@@ -311,7 +311,7 @@ where
     let label_name = label_text.clone();
     let mut chip = base_tab()
         .selected(is_sel)
-        .optional_label(move || Some(label_name.get()))
+        .accessibility_label(move || label_name.get())
         .on_press(on)
         .h(px(m::CONTROL_H_SM))
         .px(px(14.0))

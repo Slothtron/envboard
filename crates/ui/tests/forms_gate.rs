@@ -165,8 +165,8 @@ fn chips_and_rows_use_native_semantic_controls() {
         "筛选片/单选档必须走原生 tab() 并把选中态交给基座"
     );
     assert!(
-        PRIMITIVES.contains(".optional_label("),
-        "片的读屏名必须与可见标签同源（optional_label 逐帧绑定）"
+        PRIMITIVES.contains(".accessibility_label(move || label_name.get())"),
+        "片的读屏名必须与可见标签同源（accessibility_label 逐帧绑定）"
     );
     assert!(
         PRIMITIVES.contains("base_button()") && PRIMITIVES.contains(".selected(is_sel)"),
@@ -178,8 +178,9 @@ fn chips_and_rows_use_native_semantic_controls() {
         .unwrap_or_else(|| panic!("找不到 row_shell"));
     let row_shell = row_shell.split("// ----").next().unwrap_or(row_shell);
     assert!(
-        !row_shell.contains(".on_press("),
-        "row_shell 不得退回手搓 on_press：选中行须由原生语义控件持有"
+        row_shell.contains("base_button()")
+            && !row_shell.contains("view()\n            .h(px(m::ROW_H))"),
+        "row_shell 不得退回裸 view() 手搓行壳：选中行须由原生 button 持有"
     );
     assert!(
         !row_shell.contains("m::BAR_W"),
