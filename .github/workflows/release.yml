@@ -24,7 +24,7 @@ env:
 jobs:
   # 发布门禁与产物构建分开：验证失败时既不构建、也不签名/上传 Release 产物。
   verify:
-    runs-on: windows-latest
+    runs-on: windows-2025  # 钉具体镜像，避免 windows-latest 随 MSVC/SDK 漂移而产物不可复现（与 rust-toolchain.toml 精确钉版本同口径）
     steps:
       - uses: actions/checkout@v7
 
@@ -61,7 +61,7 @@ jobs:
 
   build:
     needs: verify
-    runs-on: windows-latest
+    runs-on: windows-2025  # 钉具体镜像，避免 windows-latest 随 MSVC/SDK 漂移而产物不可复现（与 rust-toolchain.toml 精确钉版本同口径）
     steps:
       - uses: actions/checkout@v7
 
@@ -70,7 +70,8 @@ jobs:
         id: version
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          # 只取 [workspace.package] 段内的 version：防以后在前面加依赖段时全文首个 version = 静默取错。
+          version=$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f&&/^version = "/{gsub(/^version = "|"$/,"");print;exit}' Cargo.toml)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then
             echo "版本号 $version 带预发布段：NSH 形态暂无预览身份隔离，预览渠道暂停（见 docs/building.md）" >&2
@@ -95,9 +96,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # 与 verify job 同口径：先按锁文件取全依赖，构建保持 --locked --offline，
+      # 缓存被淘汰时也不会在发布中途联网取包。
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
       # 唯一发布物：NSH 壳（默认特征，harness 探针不进发布构建）。
       - name: Build NSH release
-        run: cargo build -p envboard-nsh --release --locked
+        run: cargo build -p envboard-nsh --release --locked --offline
 
       - name: Collect artifacts
         shell: bash
