@@ -19,7 +19,7 @@ use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arc_swap::ArcSwap;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
@@ -474,6 +474,7 @@ async fn handle_client(mut socket: TcpStream, shared: Arc<Shared>) -> Result<(),
             Err(_elapsed) => return Ok(()),
             Ok(Err(error)) => {
                 let _ = write_status(&mut socket, error.status(), &error.reason()).await;
+                drain_after_error(&mut socket).await;
                 return Err(error);
             }
             Ok(Ok(None)) => return Ok(()),
@@ -656,6 +657,7 @@ async fn absolute_flow(
                 Err(_) => return Ok(()),
                 Ok(Err(error)) => {
                     let _ = write_status(io.get_mut(), error.status(), &error.reason()).await;
+                    drain_after_error(io.get_mut()).await;
                     return Err(error);
                 }
                 Ok(Ok(None)) => return Ok(()),
@@ -941,6 +943,26 @@ pub(crate) async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
         headers: http::forward_response_headers(&response),
         body,
     }))
+}
+
+/// 错误响应写完后的连接收尾：对端可能还在送未读字节（超限请求头、被拒的
+/// 请求体），直接 drop 套接字在 Windows 上会以 RST 结束，可能把刚写出的
+/// 错误响应冲掉（客户端只看到连接被重置）。先半关写端发 FIN，再限时吸干
+/// 对端剩余字节，让 FIN 正常收尾。
+async fn drain_after_error<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut S) {
+    let _ = socket.shutdown().await;
+    let mut buf = [0u8; 4096];
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(1000);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(remaining, socket.read(&mut buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(_)) => {}
+        }
+    }
 }
 
 /// 我们自产的错误响应。
