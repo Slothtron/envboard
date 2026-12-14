@@ -58,6 +58,7 @@
 pub mod assembly;
 pub mod ca_control;
 pub mod options;
+pub mod signer;
 pub mod startup;
 pub mod trust_store;
 

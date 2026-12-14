@@ -84,6 +84,7 @@
 //! | `capability_instance_list()` / `capability_instance_get(name)` | — | CapabilityInstanceView（has_secrets 布尔 + references 引用方环境名，恒不带 config/secrets） |
 //! | `capability_instance_put(body)` | 热 | **put 语义**：同名整体覆盖，引用环境换快照；`secrets` 缺席 = 清空凭据 |
 //! | `capability_instance_delete(name)` | 热 | 被引用 → 拒绝并点名引用方环境 |
+//! | `capability_kinds()` | — | 已注册 kind 名单（装配期注入的只读快照；新建实例的下拉依据） |
 //!
 //! ## debug / captures —— 工作区级抓包
 //!

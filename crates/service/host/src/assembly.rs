@@ -16,6 +16,7 @@ use envboard_manager::{Manager, ManagerConfig, SqliteStateRepo, StateRepo};
 
 use crate::ca_control::CaControl;
 use crate::options::HostOptions;
+use crate::signer::SignerFactory;
 
 /// 装配完成的宿主：界面形态拿到它之后只需要 [`Prepared::admin`] 与 [`Prepared::startup`]。
 ///
@@ -110,12 +111,19 @@ fn build_engine(config: &ManagerConfig) -> Result<Assembled, Error> {
     // 引擎与界面共用同一份「当前 CA」：重新签发时两边看到的是同一张。
     let store = CaStore::new(ca);
     let control = CaControl::new(store.clone(), config.confdir.clone());
-    // 扩展能力注册表容器在此唯一装配（具体 kind 实现归后续切片）；
-    // 空注册表时 `build_from_specs` 对未知 kind 响亮拒绝，不静默跳过。
-    // B9：注册表先 Arc 化、把 kind 清单随装配产物带给 Manager 做 put
-    // 前置拒绝（账本层只认 `String` 集合，不认注册表类型）。
-    let registry = Arc::new(CapabilityRegistry::new());
+    // 扩展能力注册表在此唯一装配：signer 已注册（见 signer.rs 模块文档的
+    // 签名算法契约），其余 kind 尚未注册——未知 kind 仍由 `build_from_specs`
+    // 整次响亮拒绝，不静默跳过。注册必须在取 `kinds()` 之前完成，否则
+    // Manager 的 put 前置拒绝集合会漏掉已注册的 kind。
+    // B9：注册表 Arc 化、把 kind 清单随装配产物带给 Manager 做 put 前置
+    // 拒绝（账本层只认 `String` 集合，不认注册表类型）。
+    let mut registry = CapabilityRegistry::new();
+    registry
+        .register(crate::signer::KIND, Arc::new(SignerFactory))
+        .expect("signer kind registration must not conflict at assembly");
+    let registry = Arc::new(registry);
     let kinds = registry.kinds();
+    debug_assert_eq!(kinds, vec![crate::signer::KIND.to_owned()]);
     let backend = EngineBackend::new(store).with_capability_registry(registry);
     Ok((Arc::new(backend), Some(control), warnings, kinds))
 }

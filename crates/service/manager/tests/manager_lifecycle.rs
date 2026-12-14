@@ -1441,6 +1441,23 @@ fn capability_put_rejects_unregistered_kind_before_persisting() {
         "rejected put must not persist"
     );
 
+    // kinds 只读快照：默认空集、注入后按序（BTree）返回——页面下拉的依据。
+    assert!(harness.manager.registered_capability_kinds().is_empty());
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string(), "alpha".to_string()]);
+    assert_eq!(
+        harness.manager.registered_capability_kinds(),
+        vec!["alpha".to_string(), "signer".to_string()]
+    );
+    harness
+        .manager
+        .set_registered_capability_kinds(["signer".to_string()]);
+    assert_eq!(
+        harness.manager.registered_capability_kinds(),
+        vec!["signer".to_string()]
+    );
+
     // 注入 kinds 后同 kind put 过。
     harness
         .manager

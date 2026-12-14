@@ -199,6 +199,18 @@ impl Manager {
             kinds.into_iter().collect::<BTreeSet<_>>();
     }
 
+    /// 已注册能力 kind 的快照（BTree 序；只读，不回显任何实例数据）。
+    /// 宿主装配期注入的同一份集合：界面据此决定新建能力实例能选哪些 kind，
+    /// 不必直读注册表或 Manager 字段。集合为空 = 尚无可用 kind。
+    pub fn registered_capability_kinds(&self) -> Vec<String> {
+        self.registered_capability_kinds
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect()
+    }
+
     /// 注入事件存储实现（测试用；产品路径是 `infra::RealEventStore`）。
     /// 必须在任何会发事件的操作之前调用。
     pub fn with_event_store(mut self, port: Arc<dyn EventStorePort>) -> Self {
