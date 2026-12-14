@@ -684,8 +684,11 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
             ui::vspacer(12.0).into_element(),
             ui::toned_divider().into_element(),
             ui::vspacer(12.0).into_element(),
-            when(move || !collapsed.get(), move || ui::nav_group_label("工具"))
-                .into_element(),
+            when(
+                move || !collapsed.get(),
+                move || ui::nav_group_label("工具"),
+            )
+            .into_element(),
             ui::sidebar_dest_live(
                 ui::IconKind::Search,
                 "抓包",

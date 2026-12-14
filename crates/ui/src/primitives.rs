@@ -479,7 +479,13 @@ where
     let tab = if grouped {
         tab
     } else {
-        tab.bg(move || if is_sel() { t::selection() } else { AdaptiveColor::TRANSPARENT })
+        tab.bg(move || {
+            if is_sel() {
+                t::selection()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
     };
     tab.child(when(move || !icon_only(), move || view().w(px(10.0))))
         .child(when(icon_only, move || view().flex_1()))

@@ -192,15 +192,17 @@ fn sidebar_destinations_share_one_tabs_container() {
     // 六个一级目的地须同住共享祖先 tabs() 才有方向键 roving 与原生
     // indicator；导航项本体不得再自带单项容器（旧形态在阶段 1 删除）。
     assert!(
-        PRIMITIVES.contains("pub fn sidebar_tabs")
-            && PRIMITIVES.contains(".indicator_style("),
+        PRIMITIVES.contains("pub fn sidebar_tabs") && PRIMITIVES.contains(".indicator_style("),
         "侧栏目的地容器 sidebar_tabs 必须以原生 indicator 承载选中态"
     );
     let item_core = PRIMITIVES
         .split("fn sidebar_item_core")
         .nth(1)
         .unwrap_or_else(|| panic!("找不到 sidebar_item_core"));
-    let item_core = item_core.split("pub fn sidebar_item_live").next().unwrap_or(item_core);
+    let item_core = item_core
+        .split("pub fn sidebar_item_live")
+        .next()
+        .unwrap_or(item_core);
     assert!(
         !item_core.contains("base_tabs()"),
         "导航项不得自带单项 tabs() 容器：容器由 sidebar_tabs 统一提供"
