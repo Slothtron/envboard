@@ -6,12 +6,23 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
 
 ## 未发布
 
-- **能力实例 kind 提前拒绝（B9）**：`capability_instance_put` 现在在写入
+- **首个真实扩展能力 kind：header-signer**：工作台新增「能力实例」页
+  （侧栏「环境」组），可建 ak/sk 签名实例、绑定到环境并按执行序排序。
+  签名头内容为 `HMAC-SHA256(sk, METHOD\nPATH\nsha256hex(body)\nak)` 的
+  小写 hex（目标头默认 `authorization`，可用 config `header` 改名）；
+  凭据只进不出（页面只显示「有/无凭据」），签名值会出现在抓包出站头中
+  （沿 D18 口径）。环境编辑器同步开放能力绑定（增删/调序），保存即
+  热更新生效。
+
+- **能力实例 kind 提前拒绝（浮）**：`capability_instance_put` 现在在写入
   账本前校验 kind 已在宿主注册表注册，未注册即响亮拒绝（`invalid_config`，
   错误只点名 kind、绝不回显 config/secrets 值），不再等到环境启动/热更的
   装配期才整次失败；装配期 D16 整次拒绝保留作双保险（账本载入仍不校验
-  kind）。当前宿主注册表为空，建任何能力实例都会被提前拒绝，直到后续
-  切片注册真实 kind。
+  kind）。当前宿主仅注册 `signer` 一种 kind，其余 kind 建实例会被提前拒绝。
+
+- **发布流水线口径收紧**：release workflow 钉 `windows-2025` 镜像、构建
+  补齐离线依赖锁定、版本号提取锚定 `[workspace.package]` 段（无用户可见
+  行为变化）。
 
 - **升级注意（D16）**：新增能力实例账本后，回滚旧版本二进制会读不懂新账本中
   的新 `kind`——旧版不识别环境 `capabilities` 字段、装配响亮拒绝，不静默降级。
