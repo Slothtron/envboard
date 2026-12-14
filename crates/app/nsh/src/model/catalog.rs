@@ -1,10 +1,10 @@
 //! 规则与上游代理目录的展示模型。页面不直接依赖 protocol DTO。
 
 use envboard_engine::Error;
-use envboard_protocol::ProxyView;
+use envboard_protocol::{CapabilityInstanceView, ProxyView};
 
 use super::Env;
-pub use super::form::{ProxyDraft, RuleDraft};
+pub use super::form::{CapabilityDraft, ProxyDraft, RuleDraft};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleItem {
@@ -155,6 +155,101 @@ pub fn filtered_proxies(items: &[ProxyItem], needle: &str) -> Vec<ProxyItem> {
         })
         .cloned()
         .collect()
+}
+
+/// 一条扩展能力实例的展示行（凭据只有布尔）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityItem {
+    pub name: String,
+    pub kind: String,
+    pub anchor: String,
+    pub on_error: String,
+    pub enabled: bool,
+    pub budget_ms: Option<u32>,
+    pub has_secrets: bool,
+    pub references: Vec<String>,
+}
+
+impl From<&CapabilityInstanceView> for CapabilityItem {
+    fn from(view: &CapabilityInstanceView) -> Self {
+        Self {
+            name: view.name.clone(),
+            kind: view.kind.clone(),
+            anchor: view.anchor.clone(),
+            on_error: view.on_error.clone(),
+            enabled: view.enabled,
+            budget_ms: view.budget_ms,
+            has_secrets: view.has_secrets,
+            references: view.references.clone(),
+        }
+    }
+}
+
+impl CapabilityItem {
+    /// 锚点列的中文（字面量来自视图字符串；未知值原样显示，不猜）。
+    pub fn anchor_label(&self) -> &str {
+        match self.anchor.as_str() {
+            "pre_target" => "pre_target（目标前）",
+            "pre_body" => "pre_body（请求体前）",
+            "post_body" => "post_body（请求体后）",
+            _ => "—",
+        }
+    }
+
+    pub fn enabled_label(&self) -> &'static str {
+        if self.enabled { "启用" } else { "停用" }
+    }
+
+    pub fn budget_label(&self) -> String {
+        self.budget_ms
+            .map(|ms| format!("{ms} ms"))
+            .unwrap_or_else(|| "无限制".to_owned())
+    }
+
+    /// 凭据只有布尔：视图没有键值，这里也不猜键名。
+    pub fn secrets_label(&self) -> &'static str {
+        if self.has_secrets { "有" } else { "无" }
+    }
+
+    /// 与代理行同一句式（两页引用文案不漂）。
+    pub fn references_label(&self) -> String {
+        if self.references.is_empty() {
+            "未被引用".to_owned()
+        } else {
+            format!("被引用：{}", self.references.join("、"))
+        }
+    }
+}
+
+/// 能力实例目录读取态：与代理目录同构（未读 / 读取中 / 就绪 / 失败互不混淆）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CapabilitiesState {
+    Idle,
+    Loading,
+    Ready(Vec<CapabilityItem>),
+    Failed(Error),
+}
+
+/// 能力实例模态的草稿与提交态。`busy` 期间按钮与关闭入口禁用。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapabilityEditor {
+    pub draft: CapabilityDraft,
+    pub busy: bool,
+}
+
+impl CapabilityEditor {
+    pub fn new(draft: CapabilityDraft) -> Self {
+        Self { draft, busy: false }
+    }
+}
+
+/// 已注册 kind 清单读取态（编辑器下拉的依据；与实例目录同拍刷新）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CapabilityKindsState {
+    Idle,
+    Loading,
+    Ready(Vec<String>),
+    Failed(Error),
 }
 
 /// 没有宿主时的样张（golden / 截图口径），凭据位一律没有值。

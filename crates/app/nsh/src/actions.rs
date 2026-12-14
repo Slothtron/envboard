@@ -20,7 +20,10 @@ use nsh_core::prelude::*;
 use crate::feedback::{Channel, Feedback, Notice};
 use crate::model::{
     self, Env, Health, Route,
-    catalog::{ProxiesState, ProxyDraft, ProxyEditor, RuleDraft, RuleEditor, RulesState},
+    catalog::{
+        CapabilitiesState, CapabilityDraft, CapabilityEditor, CapabilityItem, CapabilityKindsState,
+        ProxiesState, ProxyDraft, ProxyEditor, RuleDraft, RuleEditor, RulesState,
+    },
     form::{EnvDraft, EnvEditor},
 };
 use crate::prefs::{self, ThemeChoice};
@@ -30,7 +33,7 @@ use crate::service;
 /// 可以随点随传，不需要 `Rc<RefCell<..>>` 那一套。
 #[derive(Clone, Copy)]
 pub struct Ctx {
-    /// 一级目的地（侧栏五项，见 `model::Route`）。取代旧 page×section 双信号。
+    /// 一级目的地（侧栏六项，见 `model::Route`）。取代旧 page×section 双信号。
     pub route: Signal<Route>,
     /// 侧栏收起为图标轨（`ui.json` 的 `sidebar_collapsed`，默认展开）。
     pub sidebar_collapsed: Signal<bool>,
@@ -68,6 +71,12 @@ pub struct Ctx {
     pub proxy_editor: Signal<Option<ProxyEditor>>,
     /// 新建 / 编辑环境模态；`None` 表示未打开。
     pub env_editor: Signal<Option<EnvEditor>>,
+    /// 扩展能力实例目录读取态；引用随视图一起从门面读回。
+    pub capabilities: Signal<CapabilitiesState>,
+    /// 新建 / 编辑能力实例模态；`None` 表示未打开。
+    pub capability_editor: Signal<Option<CapabilityEditor>>,
+    /// 已注册 kind 清单（编辑器下拉依据；随目录同拍刷新）。
+    pub capability_kinds: Signal<CapabilityKindsState>,
 }
 
 impl Ctx {
@@ -783,6 +792,171 @@ fn delete_proxy(cx: Ctx, name: String) {
     });
 }
 
+// ---- 扩展能力实例目录 ------------------------------------------------------
+//
+// 与代理目录同一套节奏：读目录 → 按名读视图 → 走 typed PUT 保存 → 删除由
+// 服务端裁决引用保护。凭据只进不出：`CapabilityDraft::from_view` 不回填
+// ak/sk，成功提示只写名字，错误文本只带 `code · message`，草稿在保存成功
+// 后丢掉。kind 清单与目录同拍刷新（`refresh_capabilities` 一并拉两者）。
+
+/// 进入能力实例页与刷新共用。读失败保留旧目录，但在错误态明确拒绝把它当新数据展示。
+pub fn refresh_capabilities(cx: Ctx) {
+    cx.capabilities.set(CapabilitiesState::Loading);
+    cx.capability_kinds.set(CapabilityKindsState::Loading);
+    detached(async move {
+        let list_result = service::capability_instance_list().await;
+        match list_result {
+            Ok(Ok(views)) => {
+                cx.capabilities.set(CapabilitiesState::Ready(
+                    views.iter().map(CapabilityItem::from).collect(),
+                ));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+            }
+            Ok(Err(error)) => {
+                cx.capabilities
+                    .set(CapabilitiesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                let error = Error::internal_error("能力实例目录读取失败：回传通道已断开");
+                cx.capabilities
+                    .set(CapabilitiesState::Failed(error.clone()));
+                fail_page(cx, error);
+            }
+        }
+        // kind 清单走同步快照（宿主进程内集合读）；失败只标该槽，不覆盖目录错误。
+        match service::capability_kinds() {
+            Ok(kinds) => cx.capability_kinds.set(CapabilityKindsState::Ready(kinds)),
+            Err(error) => cx.capability_kinds.set(CapabilityKindsState::Failed(error)),
+        }
+    });
+}
+
+pub fn new_capability(cx: Ctx) {
+    if cx.capability_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    cx.capability_editor
+        .set(Some(CapabilityEditor::new(CapabilityDraft::new())));
+}
+
+/// 编辑态先摆一个有名字的空草稿，再异步读视图：避免把「名称有了」误当成
+/// 「详情读到了」。读回来的是 `CapabilityInstanceView`——只有 `has_secrets`
+/// 布尔，没有凭据本体。
+pub fn open_capability(cx: Ctx, name: String) {
+    if cx.capability_editor.get().is_some_and(|editor| editor.busy) {
+        return;
+    }
+    let mut draft = CapabilityDraft::new();
+    draft.name = name.clone();
+    let mut editor = CapabilityEditor::new(draft);
+    editor.busy = true;
+    cx.capability_editor.set(Some(editor));
+    detached(async move {
+        let result = match service::capability_instance_get(name.clone()).await {
+            Ok(Ok(view)) => {
+                cx.capability_editor
+                    .set(Some(CapabilityEditor::new(CapabilityDraft::from_view(
+                        &view,
+                    ))));
+                cx.feedback.update(|feedback| feedback.clear(Channel::Page));
+                return;
+            }
+            Ok(Err(error)) => error,
+            Err(_) => Error::internal_error("能力实例详情读取失败：回传通道已断开"),
+        };
+        cx.capability_editor.set(None);
+        fail_page(cx, result);
+    });
+}
+
+/// 保存：先用草稿算出 typed PUT（校验失败只落页面通道），提交期间按钮与关闭入口
+/// 都禁用；成功后**丢弃草稿**，凭据不留在这个进程的内存里。
+pub fn save_capability(cx: Ctx) {
+    let Some(mut editor) = cx.capability_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    let request = match editor.draft.to_put() {
+        Ok(request) => request,
+        Err(message) => {
+            fail_page(cx, Error::invalid_config("capability_instance", message));
+            return;
+        }
+    };
+    let name = request.name.clone();
+    editor.busy = true;
+    cx.capability_editor.set(Some(editor));
+    detached(async move {
+        let result = match service::capability_instance_put(request).await {
+            Ok(Ok(_)) => Ok(name),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(Error::internal_error("能力实例保存失败：回传通道已断开")),
+        };
+        match result {
+            Ok(name) => {
+                cx.capability_editor.set(None);
+                refresh_capabilities(cx);
+                succeed(cx, format!("能力实例 {name} 已保存"));
+            }
+            Err(error) => {
+                cx.capability_editor.update(|editor| {
+                    if let Some(editor) = editor {
+                        editor.busy = false;
+                    }
+                });
+                fail_page(cx, error);
+            }
+        }
+    });
+}
+
+/// 脏关闭先确认；提交中不允许关闭，避免结果回来时模态已不存在。
+pub fn close_capability(cx: Ctx) {
+    let Some(editor) = cx.capability_editor.get() else {
+        return;
+    };
+    if editor.busy {
+        return;
+    }
+    if editor.draft.is_dirty() {
+        cx.confirm.set(Some(Confirm::discard_capability()));
+    } else {
+        cx.capability_editor.set(None);
+    }
+}
+
+pub fn ask_delete_capability(cx: Ctx, item: &CapabilityItem) {
+    cx.confirm.set(Some(Confirm::delete_capability(
+        &item.name,
+        &item.references,
+    )));
+}
+
+fn delete_capability(cx: Ctx, name: String) {
+    detached(async move {
+        match service::capability_instance_delete(name.clone()).await {
+            Ok(Ok(())) => {
+                refresh_capabilities(cx);
+                succeed(cx, format!("能力实例 {name} 已删除"));
+            }
+            Ok(Err(error)) => {
+                // 真契约是 conflict 且消息点名引用环境；不自动解绑。
+                refresh_capabilities(cx);
+                fail_page(cx, error);
+            }
+            Err(_) => {
+                fail_page(
+                    cx,
+                    Error::internal_error("能力实例删除失败：回传通道已断开"),
+                );
+            }
+        }
+    });
+}
+
 // ---- 环境表单 --------------------------------------------------------------
 
 pub fn new_env(cx: Ctx) {
@@ -792,11 +966,14 @@ pub fn new_env(cx: Ctx) {
     cx.env_editor.set(Some(EnvEditor::new(EnvDraft::new())));
 }
 
-/// 编辑从typed `EnvView` 重建草稿；读失败只报错，不拿列表里的展示模型猜字段。
+/// 编辑从typed `EnvView` 重建草稿（含 capabilities 回显）；读失败只报错，
+/// 不拿列表里的展示模型猜字段。打开前顺手刷一次能力目录（与规则/代理
+/// 下拉同一口径：目录可能还没读过）。
 pub fn open_env_editor(cx: Ctx, name: String) {
     if cx.env_editor.get().is_some_and(|editor| editor.busy) {
         return;
     }
+    refresh_capabilities(cx);
     cx.env_editor.set(Some(EnvEditor {
         draft: EnvDraft::new(),
         busy: true,
@@ -850,6 +1027,7 @@ pub fn save_env(cx: Ctx) {
                     refresh(cx);
                     refresh_rules(cx);
                     refresh_proxies(cx);
+                    refresh_capabilities(cx);
                     succeed(cx, format!("环境 {name} 已更新"));
                 }
                 Ok(Err(error)) => finish_env_failure(cx, error),
@@ -870,6 +1048,7 @@ pub fn save_env(cx: Ctx) {
                     let name = view.name;
                     cx.env_editor.set(None);
                     refresh(cx);
+                    refresh_capabilities(cx);
                     succeed(cx, format!("环境 {name} 已新建（停止态）"));
                 }
                 Err(error) => finish_env_failure(cx, error),
@@ -916,6 +1095,8 @@ pub enum Ask {
     DiscardRule,
     DeleteProxy(String),
     DiscardProxy,
+    DeleteCapability(String),
+    DiscardCapability,
     UninstallCa,
     ClearCapture(String),
 }
@@ -1009,6 +1190,36 @@ impl Confirm {
         }
     }
 
+    pub fn delete_capability(name: &str, references: &[String]) -> Self {
+        let impact = if references.is_empty() {
+            "当前没有环境引用它。".to_owned()
+        } else {
+            format!(
+                "仍有环境引用它：{}。请先解绑后再删除，否则删除会被账本拒绝。",
+                references.join("、")
+            )
+        };
+        Self {
+            ask: Ask::DeleteCapability(name.to_owned()),
+            title: format!("删除能力实例 {name}？"),
+            note: "不可撤销".to_owned(),
+            body: format!("能力实例定义会从账本移除；{impact}"),
+            irreversible: true,
+            confirm_label: "删除".to_owned(),
+        }
+    }
+
+    pub fn discard_capability() -> Self {
+        Self {
+            ask: Ask::DiscardCapability,
+            title: "放弃未保存的修改？".to_owned(),
+            note: "不可撤销".to_owned(),
+            body: "当前能力实例编辑器里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            irreversible: true,
+            confirm_label: "放弃修改".to_owned(),
+        }
+    }
+
     pub fn discard_proxy() -> Self {
         Self {
             ask: Ask::DiscardProxy,
@@ -1071,6 +1282,8 @@ pub fn run_confirm(cx: Ctx) {
         Ask::DiscardRule => cx.rule_editor.set(None),
         Ask::DeleteProxy(name) => delete_proxy(cx, name),
         Ask::DiscardProxy => cx.proxy_editor.set(None),
+        Ask::DeleteCapability(name) => delete_capability(cx, name),
+        Ask::DiscardCapability => cx.capability_editor.set(None),
         Ask::UninstallCa => uninstall_ca(cx),
         // 清空之后本地的行由抓包页在下一拍发现代次变化时自己清掉：
         // 页面手里的行是页面自己的状态，`actions` 不越界去改它。

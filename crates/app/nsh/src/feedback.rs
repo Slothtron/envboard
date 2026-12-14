@@ -214,8 +214,8 @@ mod tests {
 
     #[test]
     fn route_decides_read_vs_page_priority() {
-        // 侧栏迁移（EB-UI-SIDEBAR-01）：五路优先级与旧 page×section 等价——
-        // 实例路读取盖页面，其余四路页面盖读取。
+        // 侧栏迁移（EB-UI-SIDEBAR-01）：六路优先级与旧 page×section 等价——
+        // 实例路读取盖页面，其余五路页面盖读取。
         let mut feedback = Feedback::default();
         feedback.set(Channel::Read, "读取失败", error(None));
         feedback.set(Channel::Page, "页面失败", error(None));
@@ -223,6 +223,7 @@ mod tests {
         for route in [
             Route::Rules,
             Route::Proxies,
+            Route::Capabilities,
             Route::Capture,
             Route::Certificate,
         ] {
@@ -238,6 +239,7 @@ mod tests {
             Route::Instances,
             Route::Rules,
             Route::Proxies,
+            Route::Capabilities,
             Route::Capture,
             Route::Certificate,
         ] {

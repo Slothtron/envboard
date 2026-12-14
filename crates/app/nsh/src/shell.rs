@@ -1,4 +1,4 @@
-//! envboard 的壳：标题栏、左侧导航、五个一级页面、一条全局状态条、一条轻提示。
+//! envboard 的壳：标题栏、左侧导航、六个一级页面、一条全局状态条、一条轻提示。
 //!
 //! 空间与度量的分工照 `docs/envboard-设计系统.md`：标题栏 40、侧栏 200、
 //! 行 36、表头 32、控件 32、抽屉 480、状态条 28。颜色一律经
@@ -50,12 +50,13 @@ fn stress_rows() -> usize {
         .unwrap_or(0)
 }
 
-/// `NG_PAGE=env|instances|rules|proxies|upstream|cert|capture`（`env` 为旧口径别名）。
+/// `NG_PAGE=env|instances|rules|proxies|upstream|capabilities|cert|capture`（`env` 为旧口径别名）。
 /// `NG_CAPTURE=1` 等价于 `NG_PAGE=capture`（抓包基线自己一个开关）。
 fn route_from_env() -> Route {
     match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
         "rules" => Route::Rules,
         "proxies" | "upstream" => Route::Proxies,
+        "capabilities" => Route::Capabilities,
         "cert" => Route::Certificate,
         "capture" => Route::Capture,
         _ => Route::Instances,
@@ -182,6 +183,9 @@ pub fn App() -> impl IntoElement {
     let proxies = signal(model::catalog::ProxiesState::Idle);
     let proxy_editor = signal(None::<model::catalog::ProxyEditor>);
     let env_editor = signal(None::<model::form::EnvEditor>);
+    let capabilities = signal(model::catalog::CapabilitiesState::Idle);
+    let capability_editor = signal(None::<model::catalog::CapabilityEditor>);
+    let capability_kinds = signal(model::catalog::CapabilityKindsState::Idle);
     // 主题的初值：`NG_DARK` 优先（golden 的深色用例），否则读用户偏好，
     // 都没有就跟随系统 —— 与桌面形态同一份 `ui.json`、同一套回退。
     let theme = signal(initial_theme(synthetic));
@@ -225,6 +229,9 @@ pub fn App() -> impl IntoElement {
         proxies,
         proxy_editor,
         env_editor,
+        capabilities,
+        capability_editor,
+        capability_kinds,
     };
 
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。
@@ -242,6 +249,20 @@ pub fn App() -> impl IntoElement {
             proxies.set(model::catalog::ProxiesState::Ready(
                 model::catalog::fixture_proxies(),
             ));
+        }
+        if !matches!(
+            capabilities.get_untracked(),
+            model::catalog::CapabilitiesState::Ready(_)
+        ) {
+            capabilities.set(model::catalog::CapabilitiesState::Ready(Vec::new()));
+        }
+        if !matches!(
+            capability_kinds.get_untracked(),
+            model::catalog::CapabilityKindsState::Ready(_)
+        ) {
+            capability_kinds.set(model::catalog::CapabilityKindsState::Ready(vec![
+                "signer".to_owned(),
+            ]));
         }
     }
     if flag("NG_GOLDEN") && !matches!(rules.get_untracked(), model::catalog::RulesState::Ready(_)) {
@@ -372,6 +393,10 @@ pub fn App() -> impl IntoElement {
                                     move || pages::proxies_page(cx),
                                 ))
                                 .child(when(
+                                    move || route.get() == Route::Capabilities,
+                                    move || pages::capabilities_page(cx),
+                                ))
+                                .child(when(
                                     move || route.get() == Route::Capture,
                                     move || pages::capture::page(cx),
                                 ))
@@ -391,15 +416,15 @@ pub fn App() -> impl IntoElement {
                         ),
                 )
                 .child(status_bar(cx))
-                // 五个模态走同一个挂载点；返回的是兄弟节点，不套 wrapper，
+                // 六个模态走同一个挂载点；返回的是兄弟节点，不套 wrapper，
                 // 遮罩才盖得住状态条（见 `modal_host`）。
                 .children(modal_host(cx))
         })
 }
 
-/// 模态唯一挂载点（治理批次 2）：设置、确认、三个编辑器全是平台原生 dialog
+/// 模态唯一挂载点（治理批次 2）：设置、确认、四个编辑器全是平台原生 dialog
 /// （焦点隔离、Esc 走各自的 `on_cancel`），外观由 `ui::dialog_shell` 画。
-/// 五个 `when` 必须挂在根容器的最后一层，遮罩才盖得住状态条。
+/// 六个 `when` 必须挂在根容器的最后一层，遮罩才盖得住状态条。
 fn modal_host(cx: Ctx) -> Vec<AnyElement> {
     vec![
         when(
@@ -425,6 +450,11 @@ fn modal_host(cx: Ctx) -> Vec<AnyElement> {
         when(
             move || cx.proxy_editor.get().is_some(),
             move || pages::proxy_editor(cx),
+        )
+        .into_element(),
+        when(
+            move || cx.capability_editor.get().is_some(),
+            move || pages::capability_editor(cx),
         )
         .into_element(),
     ]
@@ -584,7 +614,7 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
 
 // ---- 侧栏（单级导航） ----------------------------------------------------
 //
-// 五个一级目的地 + 分组标题 + 设置贴底（EB-UI-SIDEBAR-01）。
+// 六个一级目的地 + 分组标题 + 设置贴底（EB-UI-SIDEBAR-01）。
 // 切换一律走 `actions::go_route`（抓包缺省选环境的副作用收在那里）。
 
 fn sidebar_nav(cx: Ctx) -> impl IntoElement {
@@ -633,6 +663,14 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
             icon_only,
             move || route.get() == Route::Proxies,
             move || actions::go_route(cx, Route::Proxies),
+        ))
+        .child(ui::vspacer(2.0))
+        .child(ui::sidebar_item_live(
+            ui::IconKind::Shield,
+            "能力实例",
+            icon_only,
+            move || route.get() == Route::Capabilities,
+            move || actions::go_route(cx, Route::Capabilities),
         ))
         .child(ui::vspacer(12.0))
         .child(ui::toned_divider())

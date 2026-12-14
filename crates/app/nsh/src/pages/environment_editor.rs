@@ -2,10 +2,11 @@ use nsh_core::prelude::*;
 
 use envboard_ui::forms::{self, ButtonVariant, SelectItem};
 use envboard_ui::primitives as ui;
+use envboard_ui::{font as f, metrics as m, tokens as t};
 
 use crate::actions::{self, Ctx};
 use crate::model::Health;
-use crate::model::catalog::{ProxiesState, RulesState};
+use crate::model::catalog::{CapabilitiesState, ProxiesState, RulesState};
 
 pub fn env_editor(ctx: Ctx) -> AnyElement {
     when(
@@ -43,6 +44,71 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                     );
                 }
                 items
+            };
+            // 扩展能力绑定：已绑定按序（↑↓ 移位、× 移除）；未绑定只列未绑定项，
+            // 点选追加到末尾 = 执行序末尾。重复绑定由后端响亮拒绝，这里只做
+            // 防呆（添加列表不列已绑定项），不维护第二份规则。
+            let bound_capabilities = editor.draft.capabilities.clone();
+            let available_capabilities: Vec<String> = match ctx.capabilities.get() {
+                CapabilitiesState::Ready(items) => items
+                    .into_iter()
+                    .map(|item| item.name)
+                    .filter(|name| !bound_capabilities.contains(name))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let capability_add_items: Vec<SelectItem> = available_capabilities
+                .iter()
+                .map(|name| SelectItem::new(name.clone(), name.clone()))
+                .collect();
+            // 绑定区不是单个 FormControl（是行列表 + 添加下拉）：用 section_label
+            // + 说明文案自组一块，与 form_field 同一文字阶，仍走 ui 原语组合。
+            let capabilities_field = {
+                let mut column = view()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(m::FIELD_GAP))
+                    .child(ui::section_label("扩展能力（按执行序）"));
+                if bound_capabilities.is_empty() {
+                    column = column.child(
+                        text("未绑定任何扩展能力")
+                            .text_size(px(f::CAPTION))
+                            .font_family(f::FONT_TEXT)
+                            .text_color(t::ink_tertiary),
+                    );
+                } else {
+                    for (index, bound) in bound_capabilities.iter().enumerate() {
+                        column =
+                            column.child(capability_bound_row(ctx, index, bound.clone(), busy));
+                    }
+                }
+                column
+                    .child(forms::select(
+                        capability_add_items,
+                        move || None::<SharedString>,
+                        move |selected| {
+                            let Some(name) = selected.as_ref() else {
+                                return;
+                            };
+                            let name = name.to_string();
+                            ctx.env_editor.update(|slot| {
+                                if let Some(editor) = slot
+                                    && !editor.draft.capabilities.contains(&name)
+                                {
+                                    editor.draft.capabilities.push(name);
+                                }
+                            });
+                        },
+                        "添加未绑定的能力实例…",
+                        busy,
+                    ))
+                    .child(
+                        text("数组序即执行序；保存时整体替换该绑定列表")
+                            .text_size(px(f::CAPTION))
+                            .font_family(f::FONT_TEXT)
+                            .text_color(t::ink_tertiary),
+                    )
+                    .into_element()
             };
 
             let title = if editing {
@@ -170,6 +236,7 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                     ),
                 )
                 .into_element(),
+                capabilities_field,
                 forms::form_field(
                     "描述",
                     forms::text_input(
@@ -317,4 +384,96 @@ fn set_text(
             }
         });
     }
+}
+
+/// 已绑定能力的一行：名 + ↑↓ 移位 + × 移除（边界按钮禁用态由位置判据决定）。
+fn capability_bound_row(ctx: Ctx, index: usize, name: String, busy: bool) -> impl IntoElement {
+    let up_name = name.clone();
+    let down_name = name.clone();
+    let remove_name = name.clone();
+    view()
+        .w_full()
+        .h(px(m::CONTROL_H))
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            view().flex_1().child(
+                text(name)
+                    .text_size(px(f::CAPTION))
+                    .font_family(f::FONT_MONO)
+                    .text_color(t::ink),
+            ),
+        )
+        .child(
+            view()
+                .w(px(28.0))
+                .flex_row()
+                .justify_center()
+                .child(forms::button(
+                    "↑",
+                    ButtonVariant::Text,
+                    move || busy || index == 0,
+                    move || move_capability(ctx, &up_name, -1),
+                )),
+        )
+        .child(
+            view()
+                .w(px(28.0))
+                .flex_row()
+                .justify_center()
+                .child(forms::button(
+                    "↓",
+                    ButtonVariant::Text,
+                    move || {
+                        busy || index + 1
+                            >= ctx
+                                .env_editor
+                                .get()
+                                .map(|editor| editor.draft.capabilities.len())
+                                .unwrap_or(0)
+                    },
+                    move || move_capability(ctx, &down_name, 1),
+                )),
+        )
+        .child(
+            view()
+                .w(px(28.0))
+                .flex_row()
+                .justify_center()
+                .child(forms::button(
+                    "×",
+                    ButtonVariant::Text,
+                    move || busy,
+                    move || remove_capability(ctx, &remove_name),
+                )),
+        )
+}
+
+fn move_capability(ctx: Ctx, name: &str, delta: isize) {
+    ctx.env_editor.update(|slot| {
+        if let Some(editor) = slot {
+            let Some(position) = editor
+                .draft
+                .capabilities
+                .iter()
+                .position(|item| item == name)
+            else {
+                return;
+            };
+            let target = position as isize + delta;
+            if target < 0 || target as usize >= editor.draft.capabilities.len() {
+                return;
+            }
+            editor.draft.capabilities.swap(position, target as usize);
+        }
+    });
+}
+
+fn remove_capability(ctx: Ctx, name: &str) {
+    ctx.env_editor.update(|slot| {
+        if let Some(editor) = slot {
+            editor.draft.capabilities.retain(|item| item != name);
+        }
+    });
 }
