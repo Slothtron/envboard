@@ -12,7 +12,7 @@ NSH 0.9.0 原生能力实测（2026-12-11 探针）与源码复核
 | --- | --- | --- | --- |
 | 模态进场（设置/确认/三编辑器） | 原生 `ModalAnimation::Fade` | 原生时长（应用层不另立） | 已接（五处调用点统一 Fade；不用默认 Slide——桌面对话框不从底滑上） |
 | 抽屉滑入（环境详情/抓包详情） | 原生 `Sheet` + `SheetMotion`（基座内部原生驱动；决策 2 反转，2026-12-14：迁原生、不保留自绘） | 原生时长（reduced motion 直达，`sheet.rs:752` 已复核） | **待阶段 3**：当前自绘瞬时挂载。迁移接受 modal 语义（全屏 backdrop 截获点击、焦点环绕面板），R-5 废止 |
-| 侧栏导航指示（原主导航页签指示器） | 原生 `tabs` indicator + Roving（已复核：nsh-base `tabs.rs`） | 280ms / 阻尼 0.85（原生 `follow_transition` 提供） | **待阶段 1 实测**：源码可达（roving 方向键 + indicator 弹簧 + reduced-motion 直达），与 2026-12-11「不渲染」记录冲突——旧测疑为单项容器形态。以共享祖先容器座席实测为准，失败回退左条（决策 1） |
+| 侧栏导航指示（原主导航页签指示器） | 原生 `tabs` indicator + Roving（已复核：nsh-base `tabs.rs`） | 280ms / 阻尼 0.85（原生 `follow_transition` 提供） | 已接并实测（2026-12-14，EB-UI-GUIDES-01 阶段 1）：六目的地同住 `sidebar_tabs`，Down/End roving 自动激活、pill 滑动、UIA 树为单一 TabList；自绘左条已删。12-11「不渲染」系单项容器形态误判，已更正 |
 | 悬停/按下变色（行/片/分段/按钮） | 样式槽 hover/active + `transition_colors/transform`（已复核公开） | `eb-subtle-hover` / `eb-subtle-pressed` | 已接（颜色槽）；过渡曲线待阶段 4 在 ui 原语层统一接（`AnimatedValue`/`spring()` 已复核公开，旧「待探针」关闭） |
 | 焦点环 | 原生 `focus_visible` + 本层环样式 | `FOCUS_RING_W`/`FOCUS_RING_OFFSET` | 已接（键盘移动时出现） |
 | 忙态 | 原生 `ButtonProps.busy` | 无障碍态 + 禁用墨色 | 已接（启停/安装证书）；spinner 视觉待图标层探针（nsh-base 有 spinner 组件，接入时统一走 forms） |
@@ -24,8 +24,8 @@ NSH 0.9.0 原生能力实测（2026-12-11 探针）与源码复核
 - 抽屉滑入：决策 2 已反转——迁原生 Sheet（见 `design-guides-alignment-
   plan.md` 阶段 3）；滑入与 reduced motion 归原生，阶段 4 只做开关
   验证。golden 的 drawer 两图在动画结束帧重拍（harness 600ms settle）。
-- 指示器弹簧：阶段 1 以共享祖先容器实测（方向键 + 滑动 + reduced-motion
-  直达）；通过后删自绘左条，不通过回退决策 1。
+- 指示器弹簧：已接（2026-12-14 座席实测：Down 移动自动激活、End 直达、
+  pill 滑动）。reduced-motion 直达由原生门控，阶段 4 开关验证时一并确认。
 - 悬停过渡：公开写法已复核（阶段 0 第 2 问），阶段 4 在 ui 原语层统一
   接，不在页面散落。
 - 模态 Fade 与 reduced motion：platform-windows `modal_motion` 已在

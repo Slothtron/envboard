@@ -1,7 +1,7 @@
 # NSH Design Guides 对齐方案（EB-UI-GUIDES-01）
 
 状态：已确认并进入实施（2026-12-14：§10 七项决策全部拍板；阶段 0
-探针已完成，结论见 §4 阶段 0；阶段 1 起待动工）。基线：
+探针已完成；阶段 1 语义补齐已交付待验收，见文末阶段 1 交付记录）。基线：
 `feat/request-pipeline@abbf27a`，本方案在 worktree 分支
 `feat/nsh-design-guide-alignment` 上整理；默认不自动提交，验收通过
 再 ff 合入（基线分支届时以当时的 `feat/request-pipeline` 为准）。
@@ -410,7 +410,8 @@ reduced motion 开关各一次）；golden 只在动画结束帧比对
 ## 9. 完成判据（收尾时回填）
 
 - [x] 阶段 0 四问结论回填 §4 与 §5（第 3 问先按 R-5 留自绘，决策 2 反转后改迁原生）
-- [ ] 阶段 1：片/行语义化 + 行左条删除，role+name 测试通过
+- [x] 阶段 1：片/行语义化 + 行左条删除，role+name 测试通过
+  （2026-12-14 交付，见文末阶段 1 交付记录；余 Narrator 读屏走查归阶段 2）
 - [ ] 阶段 2：键盘走查 + Narrator 通过，Accessibility checklist
   逐项记录
 - [ ] 阶段 3：dialog 直引清零、Toast/Skeleton 收编、primary
@@ -444,3 +445,44 @@ reduced motion 开关各一次）；golden 只在动画结束帧比对
 </atem:parameter_degree>
 </atem:invoke>
 </atem:function_calls>80
+## 阶段 1 交付记录（2026-12-14，待人工验收）
+
+四笔代码提交 + 两笔补正，全部在 `feat/nsh-design-guide-alignment`：
+
+- `64fcb0a` docs：本方案与 motion-inventory 同步入库。
+- `d378e44` 片改原生 `tab()`：`chip_core` 由裸 `view().on_press` 改
+  `base_tab().selected(is_sel)`，tab 角色、`selected` 读屏态、Space/
+  Return 激活归基座；读屏名逐帧绑定与可见标签同源。
+- `1bbf785` 行改原生 `button(selected)`：`row_shell` 删 3pt 左竖条
+  （选中由 selection 填充承载），表头对齐垫片同步删；虚拟列表回收
+  约束不变（仍只读 `at.index()` 闭包、不建行内状态）。
+- `ad3b406` 侧栏六目的地同住共享 `sidebar_tabs` 容器：方向键 roving
+  与原生 indicator pill 归基座，自绘左条与单项容器删；设置/收起为
+  组外单项保留。阶段 0「源码可达」经座席实测坐实（见下）。
+- `f8ac344` capture 两处手搓改语义控件：筛选表头 `button(selected)`
+  承载开合按压态、详情页签原生 `tab()`。
+- `1784429` / `6d26103` 补正：cargo fmt；片读屏名由核心面
+  `optional_label` 改组件面 `accessibility_label`、守门断言收窄。
+
+验证（代码门绿、像素与键盘在 Anode 座席实测）：
+
+- `cargo clippy --workspace -- -D warnings`、`cargo fmt --check`、
+  `cargo test --workspace`、`cargo doc` 全过（doc 有 1 个既有警告，
+  非本次引入）。说明：新 target 冷编译时 `ring`/`onig_sys` 的
+  `cl.exe` D8050 在主检出与临时 worktree 均复现（既有缓存命中的
+  路径不触发），属本机工具链状态、非本次改动；终验借用主检出
+  `target` 缓存执行，`verify-rust` 的 mise 任务本体未改。
+- golden 十三张：座席 2560×1440@125% 重拍后复验全过；变化内容仅
+  删竖条/垫片（每张小数百字节）+ indicator pill，目验 env/
+  capture-detail 两图无回归。
+- 键盘走查（座席 + UIA 树）：侧栏六项为单一 TabList「主导航」，
+  Down 在「实例→规则」自动激活并切页、End 直达「证书」、选中 pill
+  滑动至目标项，`[focused; selected]` 状态正确。Narrator 读屏走查
+  按方案归阶段 2，未在此执行。
+- G3 10k 复测：首窗 475ms、峰值内存 102MB、滚动吞吐 2.33ms/格、
+  `fg_ok=true`、滚动位移 4355px，与 0.9 复跑口径（281/368ms、
+  1.85ms/格、94MB）同量级、无回退。
+
+未动：数据面冒烟（`data_path`）与 IME 按方案不在本阶段触发面
+（未动 dialog 挂载点与输入框尺寸面）；阶段 3 的 Sheet 迁移将在
+那时跑 `data_path`。
