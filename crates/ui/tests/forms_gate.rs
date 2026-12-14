@@ -156,6 +156,20 @@ fn overlays_do_not_rewrite_native_behavior() {
 }
 
 #[test]
+fn chips_use_native_tab() {
+    // EB-UI-GUIDES-01 阶段 1：片走原生单项 tab()（tab 角色 + selected
+    // 读屏态 + Space/Return），行半边断言随提交 2 一并长出。
+    assert!(
+        PRIMITIVES.contains("base_tab()") && PRIMITIVES.contains(".selected(is_sel)"),
+        "筛选片/单选档必须走原生 tab() 并把选中态交给基座"
+    );
+    assert!(
+        PRIMITIVES.contains(".optional_label("),
+        "片的读屏名必须与可见标签同源（optional_label 逐帧绑定）"
+    );
+}
+
+#[test]
 fn atoms_do_not_duplicate_button_styles() {
     // 按钮的唯一样式定义在 forms；atoms.rs 自建原子时不许再藏一份按钮皮肤。
     // 文件 P2 才建，缺失时本条自动放行。

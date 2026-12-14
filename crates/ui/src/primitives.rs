@@ -288,6 +288,12 @@ pub use crate::overlays::{with_hint, with_hint_on};
 /// 片组件的唯一实现：筛选片（带计数、有边）、单选档位（无计数、有边）、
 /// 页级分段（无计数、无边、放进轨道里）外皮全同，只差这两处。旧版三份
 /// 拷贝逐字重复，改一处选中色要改三处——收成这一份，三个公开名只是转发。
+///
+/// 行为归原生单项 `tab()`（tab 角色、`selected` 读屏态、Space/Return
+/// 激活），本层只铺样式——手搓 `view().on_press` 没有语义角色，这是
+/// EB-UI-GUIDES-01 阶段 1 的 P0-1 修复点。片不进 `Tabs` 容器：所在面
+/// （工具条筛选行、设置三档）没有共住的 tab 兄弟，单项 tab 仍是独立
+/// 的 Tab 停靠点。
 fn chip_core<L, S, O, C>(label: L, count: C, bordered: bool, is_sel: S, on: O) -> impl IntoElement
 where
     L: IntoReactive<SharedString> + 'static,
@@ -297,7 +303,12 @@ where
 {
     // 不加 justify_center、子项一律 flex_shrink_0：居中会让计数在首帧
     // 量测未稳时被推到右缘外（golden 实测「全部 8」的 8 被边框切掉）。
-    let mut chip = view()
+    let label_text = label.into_reactive();
+    let label_name = label_text.clone();
+    let mut chip = base_tab()
+        .selected(is_sel)
+        .optional_label(move || Some(label_name.get()))
+        .on_press(on)
         .h(px(m::CONTROL_H_SM))
         .px(px(14.0))
         .flex_row()
@@ -314,8 +325,7 @@ where
             }
         })
         .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
-        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-        .on_press(on);
+        .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) });
     if bordered {
         chip = chip.border_1().border_color(move || {
             if is_sel() {
@@ -326,7 +336,7 @@ where
         });
     }
     chip.child(
-        text(label)
+        text(label_text)
             .flex_shrink_0()
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
