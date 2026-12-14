@@ -1,6 +1,7 @@
 name: release
 
-# 单一渠道：`vX.Y.Z` 标签 → 免安装 exe（`envboard.exe`）+ 便携包 zip。
+# 单一渠道：`vX.Y.Z` 标签 → `nsh package` 的便携目录包 `envboard.zip` 与按用户安装包
+# `envboard-setup.exe`（内含 `envboard.exe`）。
 # NSH 原生壳没有 Tauri 时代的形态标签隔离（ADR-014 随壳退场），**预览渠道暂停**：
 # 版本号带预发布段（`-preview.N` 等）直接失败，避免预览二进制与正式版共用账本。
 # 触发：推 `v*` 标签，或手动 workflow_dispatch（只出构建产物，不建 Release）。
@@ -94,45 +95,103 @@ jobs:
         with:
           toolchain: 1.98.0
 
+      # 打包器版本与依赖里的 nsh-* 版本必须一致：精确钉 0.9.0，不用 latest 漂移。
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.9.0"
+
       - uses: Swatinem/rust-cache@v2
 
-      # 与 verify job 同口径：先按锁文件取全依赖，构建保持 --locked --offline，
-      # 缓存被淘汰时也不会在发布中途联网取包。
+      # 与 verify job 同口径：先按锁文件取全依赖，后续步骤保持离线。
       - name: Fetch locked dependencies
         run: cargo fetch --locked
 
-      # 唯一发布物：NSH 壳（默认特征，harness 探针不进发布构建）。
-      - name: Build NSH release
-        run: cargo build -p envboard-nsh --release --locked --offline
+      # nsh package 用 Inno Setup 6 的 ISCC.exe 编 <name>-setup.exe；runner 镜像不一定
+      # 自带，缺了 nsh 只警告不失败，所以这里补装并在收集步显式断言产出。
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found after install" }
+          Write-Host "ISCC: $iscc"
+
+      # 生成 .nsh/rust-describe 临时 workspace（nsh check 只做 cargo check，不编运行器），
+      # 把仓库 Cargo.lock 拷进去当种子再解析：cargo 的锁保留策略让共享依赖沿用仓库
+      # 锁定版本，只有运行器/全平台新增 crate 才新解析；再用 --locked fetch 备齐缓存，
+      # 让下一步的 nsh package 能在 CARGO_NET_OFFLINE=true 下完成。
+      - name: Prepare NSH runner workspace with locked seed
+        shell: bash
+        run: |
+          (cd crates/app/nsh && CARGO_NET_OFFLINE=true nsh check)
+          cp Cargo.lock crates/app/nsh/.nsh/rust-describe/Cargo.lock
+          cargo metadata --filter-platform x86_64-pc-windows-msvc \
+            --manifest-path crates/app/nsh/.nsh/rust-describe/Cargo.toml \
+            --format-version 1 > /dev/null
+          cargo fetch --locked --target x86_64-pc-windows-msvc \
+            --manifest-path crates/app/nsh/.nsh/rust-describe/Cargo.toml
+
+      # 默认特征打包（harness 探针不进发布物）。运行器 profile 是 fat LTO，
+      # 冷构建约 10 分钟；产物在 crates/app/nsh/.nsh/out/。
+      - name: Package with NSH
+        working-directory: crates/app/nsh
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          nsh package --target windows \
+            --app-version "$VERSION" \
+            --build "${GITHUB_RUN_NUMBER:-0}"
 
       - name: Collect artifacts
         shell: bash
         run: |
-          mkdir -p dist
-          # 发布名是产品身份 envboard.exe；crate 二进制名 envboard-nsh 只是构建产物名。
-          cp target/release/envboard-nsh.exe dist/envboard.exe
+          set -euo pipefail
+          out="crates/app/nsh/.nsh/out"
+          test -f "$out/envboard-setup.exe" || {
+            echo "nsh package 没有产出 $out/envboard-setup.exe（Inno Setup 编译失败？）" >&2
+            exit 1
+          }
+          test -f "$out/envboard/envboard.exe"
+          test -f "$out/envboard/nsh/app.json"
 
-          # 便携版不是另一种编译产物，而是「同一个 exe + 同目录的 envboard.portable
-          # 标记」：标记决定数据落在 exe 旁的 envboard-data。裸 exe 不带标记，
-          # 数据在 %LOCALAPPDATA%\envboard，所以便携形态必须单独打包。
           mkdir -p dist/portable
-          cp dist/envboard.exe dist/portable/
+          cp -r "$out/envboard" dist/portable/envboard
+          cp "$out/envboard-setup.exe" dist/envboard-setup.exe
+
+          # 便携形态 = 目录包 + exe 旁的 envboard.portable 标记（数据落 envboard-data）。
+          # nsh 的标准 zip 没有这个标记，所以在这里注入后重新打包；顶层保持 envboard/。
           printf '%s\n' \
             'envboard 便携标记（不要删除本文件）' \
             '数据目录：本目录下的 envboard-data/' \
             '删除本文件即回到平台默认目录；详见 docs/usage.md「便携形态」。' \
-            > dist/portable/envboard.portable
-          powershell -NoProfile -Command "Compress-Archive -Path dist/portable/* -DestinationPath dist/envboard-portable.zip -Force"
+            > dist/portable/envboard/envboard.portable
+          powershell -NoProfile -Command "Compress-Archive -Path dist/portable/envboard -DestinationPath dist/envboard.zip -Force"
           rm -rf dist/portable
           ls -lh dist
-          powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'dist/envboard-portable.zip')).Entries | ForEach-Object { \$_.FullName }"
+          powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'dist/envboard.zip')).Entries | ForEach-Object { \$_.FullName }"
 
       # 默认特征发布物冒烟。故意设置 NG_GOLDEN=1：若 harness 探针误入发布构建，
-      # 宿主不会启动、state.db 不会出现，下面会直接失败。只守可稳定观测的启动契约；
+      # 宿主不会启动、state.db 不会出现，下面会直接失败。
+      # 场景 1：便携 zip 解压即用（已注入标记 → 数据落 envboard-data）。
+      # 场景 2：安装包静默按用户安装到临时目录 → 运行（无标记 → 数据落
+      # LOCALAPPDATA\envboard）→ 静默卸载。
       # 托盘菜单、IME、像素 golden、真实代理流量和正常退出收摊仍由座席真机走查。
       - name: Smoke test release artifacts
         shell: powershell
-        timeout-minutes: 5
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = "Stop"
           $root = Join-Path $env:RUNNER_TEMP ("envboard-release-smoke-" + [guid]::NewGuid().ToString("N"))
@@ -241,6 +300,12 @@ jobs:
             }
           }
 
+          function Assert-File([string] $path, [string] $what) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "$what is missing: $path"
+            }
+          }
+
           function Invoke-Smoke {
             param([string] $exe, [string] $stateDir, [string] $name)
             $caseDir = Join-Path $root $name
@@ -281,29 +346,63 @@ jobs:
           $env:RUST_LOG = "info"
 
           try {
-            # 1) Standalone exe: ENVBOARD_STATE_DIR must move state out of %LOCALAPPDATA%.
-            $standaloneDir = Join-Path $root "standalone-state"
-            $env:ENVBOARD_STATE_DIR = $standaloneDir
-            Invoke-Smoke (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.exe") $standaloneDir "standalone"
-
-            # 2) Portable zip: no ENVBOARD_STATE_DIR; state must land next to the exe.
-            $portableDir = Join-Path $root "portable"
-            Expand-Archive -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard-portable.zip") -DestinationPath $portableDir
+            # 1) Portable zip: extract; CI injected envboard.portable at the exe.
+            $portableRoot = Join-Path $root "portable-extract"
+            Expand-Archive -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.zip") -DestinationPath $portableRoot
+            $portableDir = Join-Path $portableRoot "envboard"
             $portableExe = Join-Path $portableDir "envboard.exe"
-            if (-not (Test-Path -LiteralPath $portableExe -PathType Leaf)) { throw "portable zip is missing envboard.exe" }
-            if (-not (Test-Path -LiteralPath (Join-Path $portableDir "envboard.portable") -PathType Leaf)) { throw "portable zip is missing envboard.portable" }
-            $releasedHash = (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard.exe") -Algorithm SHA256).Hash
-            $portableHash = (Get-FileHash -LiteralPath $portableExe -Algorithm SHA256).Hash
-            if ($releasedHash -ne $portableHash) { throw "portable zip contains a different envboard.exe" }
+            Assert-File $portableExe "portable zip envboard\envboard.exe"
+            Assert-File (Join-Path $portableDir "envboard.portable") "portable zip envboard\envboard.portable"
+            Assert-File (Join-Path $portableDir "dxcompiler.dll") "portable zip envboard\dxcompiler.dll"
+            $portableAppJson = Join-Path $portableDir "nsh\app.json"
+            Assert-File $portableAppJson "portable zip envboard\nsh\app.json"
+            $portableMeta = Get-Content -LiteralPath $portableAppJson -Raw | ConvertFrom-Json
+            if ($portableMeta.id -ne "io.github.slothtron.envboard") { throw "app.json id is '$($portableMeta.id)'" }
+            if ($portableMeta.version -ne $env:VERSION) { throw "app.json version '$($portableMeta.version)' != '$env:VERSION'" }
 
             Remove-Item Env:ENVBOARD_STATE_DIR -ErrorAction SilentlyContinue
             $isolatedLocalAppData = Join-Path $root "local-app-data"
+            New-Item -ItemType Directory -Path $isolatedLocalAppData -Force | Out-Null
             $env:LOCALAPPDATA = $isolatedLocalAppData
             $portableStateDir = Join-Path $portableDir "envboard-data"
             Invoke-Smoke $portableExe $portableStateDir "portable"
             if (Test-Path -LiteralPath (Join-Path $isolatedLocalAppData "envboard")) {
               throw "portable run fell back to LOCALAPPDATA instead of envboard-data"
             }
+
+            # 2) Installer: silent per-user install into a temp dir, verify layout,
+            #    run with isolated LOCALAPPDATA (no portable marker -> LOCALAPPDATA),
+            #    then silent uninstall and confirm the exe is gone.
+            $installDir = Join-Path $root "installed"
+            $setupLog = Join-Path $root "setup.log"
+            $setupArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDir`" /LOG=`"$setupLog`""
+            $setup = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE "dist/envboard-setup.exe") -ArgumentList $setupArgs -PassThru -Wait
+            if ($setup.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Encoding UTF8 }
+              throw "envboard-setup.exe exited with $($setup.ExitCode)"
+            }
+            $installedExe = Join-Path $installDir "envboard.exe"
+            Assert-File $installedExe "installed envboard.exe"
+            Assert-File (Join-Path $installDir "nsh\app.json") "installed nsh\app.json"
+            if (Test-Path -LiteralPath (Join-Path $installDir "envboard.portable")) {
+              throw "installer must not place envboard.portable"
+            }
+            $installedStateDir = Join-Path $isolatedLocalAppData "envboard"
+            Invoke-Smoke $installedExe $installedStateDir "installed"
+            if (Test-Path -LiteralPath (Join-Path $installDir "envboard-data")) {
+              throw "installed run created envboard-data next to the exe"
+            }
+
+            $uninstaller = Join-Path $installDir "unins000.exe"
+            Assert-File $uninstaller "installer uninstaller"
+            $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
+            if ($uninstall.ExitCode -ne 0) { throw "uninstaller exited with $($uninstall.ExitCode)" }
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            while ((Test-Path -LiteralPath $installedExe) -and [DateTime]::UtcNow -lt $deadline) {
+              Start-Sleep -Milliseconds 250
+            }
+            if (Test-Path -LiteralPath $installedExe) { throw "uninstaller did not remove envboard.exe" }
+
             Write-Host "Release artifact smoke checks passed."
           } finally {
             Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
@@ -347,10 +446,14 @@ jobs:
           body: |
             Windows x64 构建（只支持 Windows）。NSH 原生壳，**不需要 WebView2**。
 
-            - `envboard.exe`：单文件免安装，双击即用。数据在 `%LOCALAPPDATA%\envboard`
-              （与旧 Tauri 版同一份账本，升级即迁移；两版不要同时运行）。
-            - `envboard-portable.zip`：便携包（`envboard.exe` + `envboard.portable` 标记），
-              解压即用，数据落在解压目录的 `envboard-data\`，可与正式版同时运行。
+            - `envboard-setup.exe`：按用户安装包（免管理员；开始菜单 + 应用列表；按同一
+              AppId 就地升级）。数据在 `%LOCALAPPDATA%\envboard`（与旧版同一份账本，
+              升级即迁移；两版不要同时运行）。
+            - `envboard.zip`：便携包（`envboard\` 目录：`envboard.exe`、`dxcompiler.dll`、
+              `nsh\` 资源与 `envboard.portable` 标记），解压即用，数据落在
+              `envboard\envboard-data\`，可与正式版同时运行。
+            - 旧的免安装 `envboard.exe` 与 `envboard-portable.zip` 已停止发布；旧便携包
+              升级时把 `envboard-data\` 挪进新的 `envboard\` 目录即可。
 
             未做 Authenticode 签名：首次运行仍会撞 SmartScreen，点「更多信息 → 仍要运行」。
             产物附 SHA256SUMS 校验和与 cosign keyless 签名（`.sigstore`），可验证完整性与来源：

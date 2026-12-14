@@ -10,9 +10,18 @@
 - `crates/` 按依赖方向分四层，层内平铺；依赖单向：
   `protocol/events ← engine ← manager ← admin ← host ← nsh`，
   `ui` 是叶子（`app/nsh ← ui`，ui 不依赖任何 `envboard-*` 业务 crate）。
-- **只发布一个交付形态**：`crates/app/nsh`（`[[bin]] envboard-nsh`，CI 收集产物时
-  改名 `envboard.exe`）。数据面进程内直调 `AdminService` 门面，不起监听端口、
-  不带 webview。Tauri 壳（`crates/app/desktop`）与 `frontend/` 已删除（git 历史可查）。
+- **只发布一个交付形态**：`crates/app/nsh`（`[[bin]] envboard-nsh`；发布时由
+  `nsh package --target windows` 按 `nsh.json` 生成 Windows 运行器，产出目录包
+  `envboard/`、便携 zip 与 Inno 安装包 `envboard-setup.exe`，exe 名为 `envboard.exe`）。
+  数据面进程内直调 `AdminService` 门面，不起监听端口、不带 webview。Tauri 壳
+  （`crates/app/desktop`）与 `frontend/` 已删除（git 历史可查）。
+- `crates/app/nsh/nsh.json` 是打包元数据：`id` 必须与 `src/brand.rs` 的 `APP_ID`
+  逐字一致，`theme` 指向 `crates/ui/themes/default.json`（运行器读它，否则丢主题），
+  **不写** `version` / `build`（版本唯一真源仍是根 `Cargo.toml`，CI 用
+  `--app-version` 传）。打包运行器不执行 `main.rs`：日志初始化、单实例 preflight
+  与起宿主必须留在 `lib.rs` / `App` 的可达路径（`native()` 先装 `env_logger`，
+  runner 才不写 `%APPDATA%\<id>\logs`；`start_packaged_process` 补 preflight 与起
+  宿主），不能只写在 `main.rs`。`.nsh/` 是生成物，已 gitignore。
 - `crates/ui` 不在任何 glob 内，根 `Cargo.toml` 的 `members` 显式列出它。
 - 全部 crate `publish = false`：发布物是二进制，不是 crate。
 
@@ -60,7 +69,7 @@
 7. 界面颜色只在 `crates/ui/themes/default.json` 定义，代码里经 `tokens` 的具名角色取；
    页面与组件不许写 hex，也不许新增第二份主题文件。
 8. 品牌名、窗口标题、`app_id`、图标与标题栏记号只在 `crates/app/nsh/src/brand.rs` 定义；
-   shell 与 `main` 取值不写字面量。资产是 `assets/envboard.ico`（窗口图标）、
+   shell 与 `main` 取值不写字面量；`APP_ID` 与 `nsh.json` 的 `id` 必须逐字一致。资产是 `assets/envboard.ico`（窗口图标）、
    `assets/brand-mark-32.rgba`（标题栏记号）与 `assets/app.rc`（`1 ICON "envboard.ico"`），
    都从原图 `crates/app/nsh/assets/icon.png` 由 `tools/envboard-brand/pack-icon.ps1` 重出；
    生成脚本不进发布物，换图标时三个文件一起换。
@@ -120,9 +129,15 @@
 - 本机直跑 cargo 用 `RUSTUP_TOOLCHAIN=1.98.0`；测试加
   `TMP=target/tmp-test TEMP=target/tmp-test`（Git Bash 的 TMP 会被 Rust 当成 `C:\tmp`）。
 - 发布由 `.github/workflows/release.yml` 触发：推 `v*` 标签（或手动 dispatch）→
-  `windows-latest` 构建 `envboard-nsh` release → 上传 `envboard.exe` 与便携 zip。
-  标签必须等于 `Cargo.toml` 的 `[workspace.package] version`；版本号带预发布段
-  直接失败（NSH 形态暂无预览身份隔离，预览渠道暂停）。
+  `windows-2025` 上装 Rust 1.98、NSH CLI 0.9.0 与 Inno Setup 6 → `cargo fetch --locked`
+  → `nsh package --target windows --app-version <版本>` → 收集 `envboard.zip`（注入
+  `envboard.portable` 标记）与 `envboard-setup.exe` → 冒烟（便携 zip + 静默安装/卸载）
+  → `SHA256SUMS` + cosign → GitHub Release。标签必须等于 `Cargo.toml` 的
+  `[workspace.package] version`；版本号带预发布段直接失败（NSH 形态暂无预览身份隔离，
+  预览渠道暂停）。`nsh package` 生成的临时 workspace 默认不读仓库锁：build job 先用
+  `nsh check` 生成它、拷入仓库 `Cargo.lock` 作种子，经 `cargo metadata` / `cargo fetch`
+  补全运行器依赖后，在 `CARGO_NET_OFFLINE=true` 下打包；verify 门禁的
+  `--locked --offline` 口径不变。
 
 ## 测试与验收
 

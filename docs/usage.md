@@ -17,7 +17,8 @@
 | **共享 CA** | 所有实例一张 `envboard` CA（`shared/confdir/`）；MITM 按 SNI 现签；轮换下一次 CONNECT 即生效；不复用同目录的 `mitmproxy-ca*.pem` |
 | **账本与自愈** | SQLite + WAL 单事务原子写；引擎线程 panic → `failed` → 按期望状态自动重启（任务级崩溃隔离，release 保持 unwind） |
 | **抓包与 HAR** | 侧栏「抓包」页的单例抓包会话：版本订阅 + 尾部窗口（变了才读）、状态/类型筛选、请求响应详情面板、导出 HAR 到下载目录 |
-| **桌面工作台** | 左侧导航五页：实例 / 规则 / 上游代理 / 抓包 / 证书；实例页有状态过滤 chips、搜索；点行开详情抽屉；新建与编辑表单 |
+| **能力实例** | 侧栏「能力实例」页管理扩展能力（当前提供 header-signer：HMAC-SHA256 签名头）；环境编辑器里按执行序绑定到环境，保存即热更新；凭据只进不出 |
+| **桌面工作台** | 左侧导航六页：实例 / 规则 / 上游代理 / 能力实例 / 抓包 / 证书；实例页有状态过滤 chips、搜索；点行开详情抽屉；新建与编辑表单 |
 | **后台运行 / 托盘** | 关窗默认**隐藏进托盘**（设置里可改成关窗即退），进程与引擎线程常驻、端口继续服务；托盘「显示窗口 / 退出」两项；隐藏态页面循环卸载、近零 CPU，唤出即新鲜；主题与常驻偏好跨会话记忆（窗口几何暂不持久化） |
 | **证书页** | 摘要/指纹/路径、已安装状态、**安装 / 卸载直接作用于当前用户 ROOT 存储**（免管理员、可逆；不提供下载与系统向导） |
 | **设置** | 主题三档（浅色/深色/系统）+ 行为（常驻托盘 / 关窗即退）+ 关于（版本核信息） |
@@ -36,22 +37,31 @@
 
 从 [Releases](https://github.com/Slothtron/envboard/releases) 下载 Windows 构建：
 
-- `envboard.exe`：免安装，双击即用。NSH 原生壳，**不需要 WebView2**。
-- `envboard-portable.zip`：便携包（exe + `envboard.portable` 标记），解压即用。
+- `envboard-setup.exe`：按用户安装包（免管理员；开始菜单 + 「已安装的应用」条目；
+  按同一 AppId 就地升级）。默认装到 `%LOCALAPPDATA%\Programs\envboard`，数据在
+  `%LOCALAPPDATA%\envboard`。
+- `envboard.zip`：便携包（`nsh package` 目录形态，含 `envboard\envboard.exe`、
+  `dxcompiler.dll` 与已注入的 `envboard.portable` 标记），解压即用，数据落在
+  `envboard\envboard-data\`。
 
-未签名：首次运行会撞 SmartScreen，点「更多信息 → 仍要运行」。
+两者都是 NSH 原生壳，**不需要 WebView2**。未签名：首次运行会撞 SmartScreen，
+点「更多信息 → 仍要运行」。
 
 **从旧 Tauri 版升级**：状态目录是同一份（`%LOCALAPPDATA%\envboard`），账本、规则、
 CA、主题偏好原样保留，升级即迁移。两版**不要同时运行**——单实例锁会拦下后启动的
-那个并给出提示。
+那个并给出提示。旧的免安装 `envboard.exe` / `envboard-portable.zip` 资产已停止
+发布，迁移见 [building.md](building.md#分发形态)。
 
 ### 从源码构建
 
 前置：Windows 10/11 + **Rust 1.98.0**（`rust-toolchain.toml` 钉死）。纯 Rust
-工具链，无 Node / pnpm / tauri-cli。
+工具链，无 Node / pnpm / tauri-cli。要本地打 `envboard.zip` / `envboard-setup.exe`
+还需 NSH CLI 0.9.0（`nsh package` 的版本见 [building.md](building.md)），
+`envboard-setup.exe` 另需 Inno Setup 6（未装时只出目录与 zip 并给出警告）。
 
 ```bash
-cargo build -p envboard-nsh --release   # target/release/envboard-nsh.exe（发布名 envboard.exe）
+cargo build -p envboard-nsh --release   # target/release/envboard-nsh.exe
+nsh package --target windows            # 在 crates/app/nsh 下执行；产物在 .nsh/out/
 mise run dev                            # 开发运行（真宿主；RUST_LOG=info 看装配日志）
 ```
 
@@ -72,11 +82,14 @@ curl https://api.example.com/
 
 ### 便携形态
 
-只发 exe 就是合法分发形态：免安装、不写注册表。想让"数据跟着 exe 走"，在 exe 同目录
-放一个**非空**的 `envboard.portable` 文本文件：数据落在 exe 旁边的 `envboard-data/`，
-整个目录可整体搬走，删目录 = 卸载；一个副本只能起一个实例。
+让"数据跟着 exe 走"的开关是 exe 同目录的非空 `envboard.portable` 文本文件：数据落在
+exe 旁边的 `envboard-data/`，整个目录可整体搬走，删目录 = 卸载；一个副本只能起一个
+实例。安装包不带这个标记，所以数据在 `%LOCALAPPDATA%\envboard`；便携包则自带标记。
 
-Releases 里的 `envboard-portable.zip` 就是这个形态：解压即用，exe 与标记已经放好。
+Releases 里的 `envboard.zip` 就是这个形态：解压后目录是 `envboard\`（内有
+`envboard.exe`、`dxcompiler.dll`、`nsh\` 资源与 `envboard.portable` 标记），双击
+`envboard\envboard.exe` 即用，数据落在 `envboard\envboard-data\`。可从旧
+`envboard-portable.zip` 迁移：把旧的 `envboard-data\` 挪进新 `envboard\` 目录即可。
 
 便携副本与正式版的状态目录互相独立（账本、单实例锁、CA 各一份），可以同时开着。
 **端口区间目前都是默认 `16000-16999`**：多份副本同时建环境时注意端口冲突
@@ -84,7 +97,7 @@ Releases 里的 `envboard-portable.zip` 就是这个形态：解压即用，exe 
 
 ## 工作台
 
-- **左侧导航五页**：实例、规则、上游代理、抓包、证书（设置在侧栏底部）；
+- **左侧导航六页**：实例、规则、上游代理、能力实例、抓包、证书（设置在侧栏底部）；
   栏底切换可收起为仅图标轨，展开/收起状态跨会话记住。
   实例列表列为环境·状态·监听·规则·状态原因·操作，顶部 chips 聚合
   全部 / 运行中 / 已停止 / 需处理。

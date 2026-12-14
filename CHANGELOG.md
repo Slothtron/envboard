@@ -1,10 +1,25 @@
 # Changelog
 
-envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎）。版本以 `vX.Y.Z`
-标签发布，与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
+envboard 只发一个桌面产物（`envboard.exe`，由 `nsh package` 打成便携目录包
+`envboard.zip` 与按用户安装包 `envboard-setup.exe`）。版本以 `vX.Y.Z` 标签发布，
+与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## 未发布
+## 0.5.3 — 2026-12-14（NSH 原生打包、能力实例与界面语义控件）
+
+- **分发形态改为 NSH 原生打包（升级注意）**：Release 资产从 `envboard.exe` +
+  `envboard-portable.zip` 改为：
+  - `envboard.zip`：`nsh package --target windows` 打出的目录包（`envboard/` 下
+    含 `envboard.exe`、`dxcompiler.dll`、`nsh/app.json` 与图标）；CI 在 exe 旁
+    注入 `envboard.portable` 便携标记，解压即用，数据落在 `envboard-data\`。
+  - `envboard-setup.exe`：Inno Setup 6 按用户安装包（免管理员；开始菜单 +
+    「已安装的应用」；按 AppId 就地升级）；数据仍在 `%LOCALAPPDATA%\envboard`，
+    与旧版同一份账本。
+  - 旧资产名不再发布；旧便携包升级时把 `envboard-data\` 挪进新解压目录即可。
+
+- **应用身份统一**：任务栏 AppUserModelID 与 `nsh.json` 的 id、安装器 AppId 统一为
+  `io.github.slothtron.envboard`（此前二进制内为 `dev.myclaw.envboard`）。状态目录
+  与账本布局不变，旧配置原样可读。
 
 - **界面语义控件补齐（EB-UI-GUIDES-01 阶段 1）**：筛选片/单选档改走
   原生 tab、列表行改走原生 button(selected)、侧栏六个一级目的地同住
@@ -27,9 +42,9 @@ envboard 只发一个产物：`envboard.exe`（桌面工作台 + 进程内引擎
   装配期才整次失败；装配期 D16 整次拒绝保留作双保险（账本载入仍不校验
   kind）。当前宿主仅注册 `signer` 一种 kind，其余 kind 建实例会被提前拒绝。
 
-- **发布流水线口径收紧**：release workflow 钉 `windows-2025` 镜像、构建
-  补齐离线依赖锁定、版本号提取锚定 `[workspace.package]` 段（无用户可见
-  行为变化）。
+- **发布流水线口径收紧**：release workflow 钉 `windows-2025` 镜像、verify 门禁
+  维持 `--locked --offline`、版本号提取锚定 `[workspace.package]` 段，并用
+  `nsh package` 统一产出便携包与安装包。
 
 - **升级注意（D16）**：新增能力实例账本后，回滚旧版本二进制会读不懂新账本中
   的新 `kind`——旧版不识别环境 `capabilities` 字段、装配响亮拒绝，不静默降级。

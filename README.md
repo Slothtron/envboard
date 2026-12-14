@@ -35,7 +35,8 @@
 - **只改"连到哪"。** 规则是 hosts 风格的静态覆盖表，在建连时改写上连目标 —— 请求
   内容、`Host` 头、SNI 基准都不动。
 - **单二进制桌面形态。** NSH 原生壳（无 webview、无内嵌 SPA），管理面进程内直调
-  门面，**不起任何监听端口**。发布物只有一颗 `envboard.exe`。
+  门面，**不起任何监听端口**。产物是 `envboard.exe`，由 `nsh package` 打成便携目录包
+  `envboard.zip` 与按用户安装包 `envboard-setup.exe`。
 
 ## 为什么需要它
 
@@ -55,7 +56,7 @@
 | **TLS 与证书** | `insecure_hosts` 精确域名放宽校验；`mitm_hosts` 白名单只解密点名的域名；自有 `envboard` 共享 CA：证书页一键安装 / 卸载到当前用户信任库（免管理员） |
 | **上游代理与鉴权** | 代理账本按名绑定到环境；环境级 `proxy_user` / `proxy_password` → 407 门，凭据只进不出 |
 | **抓包** | 左侧导航「抓包」页的单例会话：实时增量推送、方法 / 状态 / 主机筛选、请求响应详情、导出 HAR |
-| **桌面工作台** | 左侧导航五页（实例 / 规则 / 上游代理 / 抓包 / 证书），状态过滤 chips、排序；点行开详情抽屉（概览 / 规则 / 代理地址）；抓包详情面板 |
+| **桌面工作台** | 左侧导航六页（实例 / 规则 / 上游代理 / 能力实例 / 抓包 / 证书），状态过滤 chips、排序；点行开详情抽屉（概览 / 规则 / 代理地址）；抓包详情面板 |
 | **后台运行 / 托盘** | 关窗默认隐藏进托盘（可设关窗即退），进程与引擎线程常驻、代理照常服务；托盘「显示窗口 / 退出」两项；隐藏态近零 CPU，唤出即新鲜；窗口几何与主题跨会话记忆 |
 | **账本与自愈** | SQLite + WAL 单事务原子写；引擎线程 panic 后按期望状态自动重启 |
 
@@ -76,20 +77,25 @@
 ## 安装
 
 从 [Releases](https://github.com/Slothtron/envboard/releases) 下载 Windows 构建：
-`envboard.exe`（免安装）或 `envboard-portable.zip`（便携包，数据跟着目录走，可与
-正式版并存）。NSH 原生壳，**不需要 WebView2**。未签名，首次运行按 SmartScreen
-提示「仍要运行」。
+
+- `envboard-setup.exe`：按用户安装包（免管理员；开始菜单 + 应用列表；就地升级），
+  数据在 `%LOCALAPPDATA%\envboard`。
+- `envboard.zip`：便携包（`envboard\` 目录，含 `envboard.exe`、`dxcompiler.dll` 与
+  `envboard.portable` 标记），解压即用，数据落在 `envboard-data\`，可与正式版并存。
+
+NSH 原生壳，**不需要 WebView2**。未签名，首次运行按 SmartScreen 提示「仍要运行」。
 
 从源码构建：
 
 ```bash
-cargo build -p envboard-nsh --release   # target/release/envboard-nsh.exe（发布名 envboard.exe）
+cargo build -p envboard-nsh --release   # target/release/envboard-nsh.exe
+nsh package --target windows            # 在 crates/app/nsh 下打便携包与安装包（见 docs/building.md）
 mise run dev                            # 开发运行（真宿主，RUST_LOG=info 看装配日志）
 ```
 
 状态目录与旧 Tauri 版是同一份（`%LOCALAPPDATA%\envboard`），升级即迁移，两版不要
-同时运行。要多开互不干扰的副本：`$ENVBOARD_STATE_DIR` 指到别处，或 exe 旁放
-`envboard.portable` 标记（数据落在 exe 旁的 `envboard-data\`）。
+同时运行。要多开互不干扰的副本：`$ENVBOARD_STATE_DIR` 指到别处，或用带
+`envboard.portable` 标记的便携目录（数据落在 exe 旁的 `envboard-data\`）。
 
 前置工具链、三步入网、便携形态与状态目录见 [使用](docs/usage.md)；
 发布链路与分发形态见 [构建与发布](docs/building.md)。
@@ -108,7 +114,7 @@ mise run dev                            # 开发运行（真宿主，RUST_LOG=in
 
 ## 版本与许可
 
-当前版本 **0.5.2**（根 `Cargo.toml` 的 `[workspace.package]`），与 git tag 一致是
+当前版本 **0.5.3**（根 `Cargo.toml` 的 `[workspace.package]`），与 git tag 一致是
 发布前置条件。版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 [MIT](LICENSE) © Slothtron
