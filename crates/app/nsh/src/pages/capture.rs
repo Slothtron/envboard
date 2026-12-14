@@ -16,6 +16,7 @@
 use std::sync::Arc;
 
 use envboard_protocol::{CaptureRow, Record, RecordBody, RecordRequest, RecordResponse};
+use nsh_base::{button as base_button, tab as base_tab};
 use nsh_core::prelude::*;
 
 use envboard_ui::primitives as ui;
@@ -666,12 +667,10 @@ fn head_button(cap: Cap, column: Column, width: f32) -> impl IntoElement {
         Column::Type => cap.res.get() != ResFilter::All,
     };
     let open = move || cap.panel.get() == Some(column);
-    view()
-        .w(px(width))
-        .h_full()
-        .flex_row()
-        .items_center()
-        .pl(px(12.0))
+    // 开合态是按压态不是选中态：button(selected) 承载开/合的视觉状态
+    // 与读屏播报，press 逻辑不变（toggle panel 信号）。
+    base_button()
+        .selected(open)
         .on_press(move || {
             if cap.panel.get() == Some(column) {
                 cap.panel.set(None);
@@ -679,6 +678,11 @@ fn head_button(cap: Cap, column: Column, width: f32) -> impl IntoElement {
                 cap.panel.set(Some(column));
             }
         })
+        .w(px(width))
+        .h_full()
+        .flex_row()
+        .items_center()
+        .pl(px(12.0))
         .child(
             text(label)
                 .flex_1()
@@ -1226,7 +1230,12 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
     let request_count = detail_view(cap, |v| v.detail.request_headers().len()).unwrap_or(0);
     let response_count = detail_view(cap, |v| v.detail.response_headers().len()).unwrap_or(0);
     let tab_button = move |index: usize, label: &'static str, count: usize| {
-        view()
+        // 详情页签是选择态：原生 tab() 承载 tab 角色与 selected 播报；
+        // 两项不进 Tabs 容器（详情页签区只有这两项，方向键 roving
+        // 由阶段 2 的键盘走查再评估是否值得引入容器）。
+        base_tab()
+            .selected(move || cap.tab.get() == index)
+            .on_press(move || cap.tab.set(index))
             .h(px(m::TAB_H))
             .px(px(12.0))
             .flex_row()
@@ -1239,7 +1248,6 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
                     t::divider()
                 }
             })
-            .on_press(move || cap.tab.set(index))
             .child(
                 text(label)
                     .text_size(px(f::CAPTION))
