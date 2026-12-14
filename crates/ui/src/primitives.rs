@@ -413,15 +413,111 @@ pub fn nav_group_label(label: &'static str) -> impl IntoElement {
     )
 }
 
-/// 侧栏导航项：左侧 3pt 选中条（与列表行 `row_shell` 同一语言）+ 图标 + 标签。
+/// 侧栏目的地容器：六个一级目的地同住一个纵向原生 `tabs()`，方向键
+/// roving（Up/Down、Home/End、自动激活）与 `selected` 播报由基座
+/// 提供；选中背景是原生 indicator 的滑动 pill（core 在 layout 后置位
+/// 并以 280ms/0.85 弹簧迁移，reduced motion 直达），容器只给它样式。
+/// 非 tab 子项（间隔、组标题、分隔线）可同住——它们不注册、不抢焦点。
+///
+/// EB-UI-GUIDES-01 阶段 0 复核纠正 2026-12-11「core 不渲染 indicator」
+/// 的旧记录（nsh-base `tabs.rs`，2026-12-14 审计）；阶段 1 座席实测
+/// 滑动与方向键，通过后旧自绘左条已删，失败按决策 1 回退。
+pub fn sidebar_tabs(children: Vec<AnyElement>) -> impl IntoElement {
+    base_tabs()
+        .orientation(Some(nsh_core::geometry::Axis::Vertical))
+        .accessibility_label("主导航")
+        .indicator_style(|s| {
+            s.left(px(0.0))
+                .right(px(0.0))
+                .rounded(m::radius)
+                .bg(t::selection)
+        })
+        .flex_col()
+        .w_full()
+        .children(children)
+}
+
+fn sidebar_item_core<S, O, C>(
+    icon: crate::atoms::IconKind,
+    label: &'static str,
+    icon_only: C,
+    is_sel: S,
+    on: O,
+    grouped: bool,
+) -> impl IntoElement
+where
+    S: Fn() -> bool + Copy + 'static,
+    O: Fn() + Copy + 'static,
+    C: Fn() -> bool + Copy + 'static,
+{
+    // 组内项的选中面由容器 indicator 的滑动 pill 承载（本层不另铺底色，
+    // 否则 pill 被盖住、滑动不可见）；组外单项（设置/收起）没有 indicator，
+    // 自己的 selection 填充就是选中态。左竖条两边都不再画。
+    let tab = base_tab()
+        .selected(is_sel)
+        .accessibility_label(label)
+        .on_press(on)
+        .h(px(m::NAV_ITEM_H))
+        .w_full()
+        .flex_row()
+        .items_center()
+        .rounded(m::radius)
+        .hover(move |s| {
+            if grouped || is_sel() {
+                s
+            } else {
+                s.bg(t::hover_fill)
+            }
+        })
+        .active(move |s| {
+            if grouped || is_sel() {
+                s
+            } else {
+                s.bg(t::pressed_fill)
+            }
+        });
+    let tab = if grouped {
+        tab
+    } else {
+        tab.bg(move || if is_sel() { t::selection() } else { AdaptiveColor::TRANSPARENT })
+    };
+    tab.child(when(move || !icon_only(), move || view().w(px(10.0))))
+        .child(when(icon_only, move || view().flex_1()))
+        .child(crate::atoms::icon(icon, 16.0, move || {
+            if is_sel() {
+                t::brand_ink()
+            } else {
+                t::ink_tertiary()
+            }
+        }))
+        .child(when(icon_only, move || view().flex_1()))
+        .child(when(
+            move || !icon_only(),
+            move || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .child(view().w(px(8.0)))
+                    .child(
+                        text(label)
+                            .text_size(px(f::BODY))
+                            .font_family(f::FONT_TEXT)
+                            .font_weight(f::W_MEDIUM)
+                            .text_color(move || {
+                                if is_sel() {
+                                    t::brand_ink()
+                                } else {
+                                    t::ink_secondary()
+                                }
+                            }),
+                    )
+            },
+        ))
+}
+
+/// 侧栏导航项（组外单项：设置、收起/展开）：独立 tab 停靠点。
 /// `icon_only` 为真（侧栏收起态）时只剩居中图标，标签不渲染；读屏名
 /// 始终由 `accessibility_label` 给全称（收起态标签不在屏上也不能丢）。
-///
-/// 行为（按压、读屏 tab 角色与选中态）归 NSH 原生 `tabs()` / `tab()`；
-/// 原生 indicator 沿轴渲染仍未接通（见动效清单），左侧条由本层自绘。
-/// 五项须同住一个纵向 `tabs()` 容器才有完整的方向键 roving——但那需要
-/// 页面层交出共享祖先，与旧横向页签同限：每项自带单项容器，方向键
-/// 分组留待探针（侧栏方案 §8 阶段 0 登记）。
 pub fn sidebar_item_live<S, O, C>(
     icon: crate::atoms::IconKind,
     label: &'static str,
@@ -434,69 +530,24 @@ where
     O: Fn() + Copy + 'static,
     C: Fn() -> bool + Copy + 'static,
 {
-    base_tabs()
-        .orientation(Some(nsh_core::geometry::Axis::Vertical))
-        .h(px(m::NAV_ITEM_H))
-        .w_full()
-        .child(
-            base_tab()
-                .selected(is_sel)
-                .accessibility_label(label)
-                .on_press(on)
-                .h_full()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .rounded(m::radius)
-                .bg(move || {
-                    if is_sel() {
-                        t::selection()
-                    } else {
-                        AdaptiveColor::TRANSPARENT
-                    }
-                })
-                .hover(move |s| if is_sel() { s } else { s.bg(t::hover_fill) })
-                .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-                .child(view().w(px(3.0)).h_full().bg(move || {
-                    if is_sel() {
-                        t::brand()
-                    } else {
-                        AdaptiveColor::TRANSPARENT
-                    }
-                }))
-                .child(when(move || !icon_only(), move || view().w(px(10.0))))
-                .child(when(icon_only, move || view().flex_1()))
-                .child(crate::atoms::icon(icon, 16.0, move || {
-                    if is_sel() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_tertiary()
-                    }
-                }))
-                .child(when(icon_only, move || view().flex_1()))
-                .child(when(
-                    move || !icon_only(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .child(view().w(px(8.0)))
-                            .child(
-                                text(label)
-                                    .text_size(px(f::BODY))
-                                    .font_family(f::FONT_TEXT)
-                                    .font_weight(f::W_MEDIUM)
-                                    .text_color(move || {
-                                        if is_sel() {
-                                            t::brand_ink()
-                                        } else {
-                                            t::ink_secondary()
-                                        }
-                                    }),
-                            )
-                    },
-                )),
-        )
+    sidebar_item_core(icon, label, icon_only, is_sel, on, false)
+}
+
+/// 侧栏一级目的地（组内项）：须放进 [`sidebar_tabs`] 容器才获得方向键
+/// roving 与滑动选中 pill；放容器外退化为独立停靠点（视觉无选中面）。
+pub fn sidebar_dest_live<S, O, C>(
+    icon: crate::atoms::IconKind,
+    label: &'static str,
+    icon_only: C,
+    is_sel: S,
+    on: O,
+) -> impl IntoElement
+where
+    S: Fn() -> bool + Copy + 'static,
+    O: Fn() + Copy + 'static,
+    C: Fn() -> bool + Copy + 'static,
+{
+    sidebar_item_core(icon, label, icon_only, is_sel, on, true)
 }
 
 // ---- 详情件 --------------------------------------------------------------

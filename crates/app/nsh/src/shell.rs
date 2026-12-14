@@ -641,59 +641,69 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
             move || !collapsed.get(),
             move || ui::nav_group_label("环境"),
         ))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Activity,
-            "实例",
-            icon_only,
-            move || route.get() == Route::Instances,
-            move || actions::go_route(cx, Route::Instances),
-        ))
-        .child(ui::vspacer(2.0))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::List,
-            "规则",
-            icon_only,
-            move || route.get() == Route::Rules,
-            move || actions::go_route(cx, Route::Rules),
-        ))
-        .child(ui::vspacer(2.0))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Network,
-            "上游代理",
-            icon_only,
-            move || route.get() == Route::Proxies,
-            move || actions::go_route(cx, Route::Proxies),
-        ))
-        .child(ui::vspacer(2.0))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Shield,
-            "能力实例",
-            icon_only,
-            move || route.get() == Route::Capabilities,
-            move || actions::go_route(cx, Route::Capabilities),
-        ))
-        .child(ui::vspacer(12.0))
-        .child(ui::toned_divider())
-        .child(ui::vspacer(12.0))
-        .child(when(
-            move || !collapsed.get(),
-            move || ui::nav_group_label("工具"),
-        ))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Search,
-            "抓包",
-            icon_only,
-            move || route.get() == Route::Capture,
-            move || actions::go_route(cx, Route::Capture),
-        ))
-        .child(ui::vspacer(2.0))
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Shield,
-            "证书",
-            icon_only,
-            move || route.get() == Route::Certificate,
-            move || actions::go_route(cx, Route::Certificate),
-        ))
+        // 六个一级目的地同住共享 tabs 容器（EB-UI-GUIDES-01 阶段 1）：
+        // 方向键 roving 与滑动选中 pill 归原生；间隔/组标题/分隔线作
+        // 非 tab 子项同住，不注册、不抢焦点。设置与收起留在容器外
+        // （动作项，不是目的地，不进 roving 组）。
+        .child(ui::sidebar_tabs(vec![
+            ui::sidebar_dest_live(
+                ui::IconKind::Activity,
+                "实例",
+                icon_only,
+                move || route.get() == Route::Instances,
+                move || actions::go_route(cx, Route::Instances),
+            )
+            .into_element(),
+            ui::vspacer(2.0).into_element(),
+            ui::sidebar_dest_live(
+                ui::IconKind::List,
+                "规则",
+                icon_only,
+                move || route.get() == Route::Rules,
+                move || actions::go_route(cx, Route::Rules),
+            )
+            .into_element(),
+            ui::vspacer(2.0).into_element(),
+            ui::sidebar_dest_live(
+                ui::IconKind::Network,
+                "上游代理",
+                icon_only,
+                move || route.get() == Route::Proxies,
+                move || actions::go_route(cx, Route::Proxies),
+            )
+            .into_element(),
+            ui::vspacer(2.0).into_element(),
+            ui::sidebar_dest_live(
+                ui::IconKind::Shield,
+                "能力实例",
+                icon_only,
+                move || route.get() == Route::Capabilities,
+                move || actions::go_route(cx, Route::Capabilities),
+            )
+            .into_element(),
+            ui::vspacer(12.0).into_element(),
+            ui::toned_divider().into_element(),
+            ui::vspacer(12.0).into_element(),
+            when(move || !collapsed.get(), move || ui::nav_group_label("工具"))
+                .into_element(),
+            ui::sidebar_dest_live(
+                ui::IconKind::Search,
+                "抓包",
+                icon_only,
+                move || route.get() == Route::Capture,
+                move || actions::go_route(cx, Route::Capture),
+            )
+            .into_element(),
+            ui::vspacer(2.0).into_element(),
+            ui::sidebar_dest_live(
+                ui::IconKind::Shield,
+                "证书",
+                icon_only,
+                move || route.get() == Route::Certificate,
+                move || actions::go_route(cx, Route::Certificate),
+            )
+            .into_element(),
+        ]))
         .child(view().flex_1())
         // 设置贴栏底：原在顶栏右侧，顶栏删除后收进侧栏，不占标题栏拖动区。
         .child(ui::sidebar_item_live(
