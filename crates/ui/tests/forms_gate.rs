@@ -156,9 +156,10 @@ fn overlays_do_not_rewrite_native_behavior() {
 }
 
 #[test]
-fn chips_use_native_tab() {
+fn chips_and_rows_use_native_semantic_controls() {
     // EB-UI-GUIDES-01 阶段 1：片走原生单项 tab()（tab 角色 + selected
-    // 读屏态 + Space/Return），行半边断言随提交 2 一并长出。
+    // 读屏态 + Space/Return），行走原生 button(selected)；手搓
+    // view().on_press 没有语义角色，是 P0-1 的修复对象。
     assert!(
         PRIMITIVES.contains("base_tab()") && PRIMITIVES.contains(".selected(is_sel)"),
         "筛选片/单选档必须走原生 tab() 并把选中态交给基座"
@@ -166,6 +167,23 @@ fn chips_use_native_tab() {
     assert!(
         PRIMITIVES.contains(".optional_label("),
         "片的读屏名必须与可见标签同源（optional_label 逐帧绑定）"
+    );
+    assert!(
+        PRIMITIVES.contains("base_button()") && PRIMITIVES.contains(".selected(is_sel)"),
+        "列表行必须走原生 button() 并把 selected 交给基座"
+    );
+    let row_shell = PRIMITIVES
+        .split("pub fn row_shell")
+        .nth(1)
+        .unwrap_or_else(|| panic!("找不到 row_shell"));
+    let row_shell = row_shell.split("// ----").next().unwrap_or(row_shell);
+    assert!(
+        !row_shell.contains(".on_press("),
+        "row_shell 不得退回手搓 on_press：选中行须由原生语义控件持有"
+    );
+    assert!(
+        !row_shell.contains("m::BAR_W"),
+        "行选中条已删（selection 填充承载选中态），不得回潮"
     );
 }
 

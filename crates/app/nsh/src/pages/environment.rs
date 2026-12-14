@@ -107,7 +107,6 @@ fn table_head() -> impl IntoElement {
         .bg(t::page)
         .border_b_1()
         .border_color(t::divider)
-        .child(view().w(px(m::BAR_W)))
         .child(ui::head_cell_grow("环境"))
         .child(ui::head_cell("状态", COL_STATUS))
         .child(ui::head_cell("监听", COL_LISTEN))

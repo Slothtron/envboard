@@ -602,7 +602,6 @@ fn table_head(cap: Cap) -> impl IntoElement {
         .bg(t::page)
         .border_b_1()
         .border_color(t::divider)
-        .child(view().w(px(m::BAR_W)))
         .child(head_cell("#", COL_ID))
         .child(head_cell("方法", COL_METHOD))
         .child(head_button(cap, Column::Status, COL_STATUS))

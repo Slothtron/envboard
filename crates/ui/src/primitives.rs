@@ -6,7 +6,7 @@
 //!
 //! 每个原语的颜色都从 `tokens` 的名字里取，没有 hex，也没有“第 3 个灰度”。
 
-use nsh_base::{tab as base_tab, tabs as base_tabs};
+use nsh_base::{button as base_button, tab as base_tab, tabs as base_tabs};
 use nsh_core::element::AdaptiveColor;
 use nsh_core::prelude::*;
 
@@ -224,15 +224,25 @@ pub fn quiet_cell(
 
 // ---- 行 ------------------------------------------------------------------
 
-/// 一行的壳：3 pt 选中条 + 下边线 + 悬停/选中底 + 点击。
+/// 一行的壳：下边线 + 悬停/选中底 + 点击。
 /// `is_sel` 每帧读一次，所以高亮跟着信号走，不用重建行。
+///
+/// 行为归原生 `button(selected)`：button 角色、`selected` 读屏态、
+/// Space/Return 激活与焦点环由基座持有，本层只铺行样式（手搓
+/// `view().on_press` 没有语义角色，EB-UI-GUIDES-01 阶段 1 的
+/// P0-1）。虚拟列表回收下本壳仍只读位置闭包（`is_sel` / `on` 均
+/// 由调用方按 `at.index()` 求值），不建行内状态。
+/// 左侧 3pt 选中条已删：选中态由 selection 填充承载，竖条是第二条
+/// 竞争边缘（指南 Interaction states 明禁 leading-edge bar）。
 pub fn row_shell<S, O>(is_sel: S, on: O) -> impl FnOnce(Vec<AnyElement>) -> AnyElement
 where
     S: Fn() -> bool + Copy + 'static,
     O: Fn() + Copy + 'static,
 {
     move |cells: Vec<AnyElement>| {
-        view()
+        base_button()
+            .selected(is_sel)
+            .on_press(on)
             .h(px(m::ROW_H))
             .w_full()
             .flex_row()
@@ -248,13 +258,7 @@ where
                 }
             })
             .active(move |s| if is_sel() { s } else { s.bg(t::pressed_fill) })
-            .on_press(on)
-            .child(
-                view()
-                    .w(px(m::BAR_W))
-                    .h(px(m::ROW_H))
-                    .bg(move || if is_sel() { t::brand() } else { t::layer() }),
-            )
+            .focus_visible(crate::forms::focus_ring)
             .children(cells)
             .into_element()
     }
