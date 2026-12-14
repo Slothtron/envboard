@@ -2,6 +2,10 @@
 # 而 `Cargo.lock` 必须入库 —— 它是可复现构建（`cargo build --locked`）的前提。
 target/
 
+# `nsh package` 生成的中间工作区（`.nsh/rust-describe`）与打包产物（`.nsh/out`）：
+# 每次从 `nsh.json` 重出，含本机绝对路径，不入库。
+.nsh/
+
 # 本机状态（绝不应入库）
 .zvec-grep/
 .envboard-*.tmp

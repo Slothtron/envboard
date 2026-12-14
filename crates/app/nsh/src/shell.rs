@@ -277,6 +277,16 @@ pub fn App() -> impl IntoElement {
         confirm.set(Some(actions::Confirm::delete_env("proxy-c")));
     }
 
+    if !synthetic && !crate::main_started() && service::service().is_none() {
+        // 打包路径（`nsh package` 的 Windows 运行器直接 `Root::of::<App>()`，
+        // 不经过 `main.rs`）下补进程级启动：日志 → 单实例 preflight → 起宿主。
+        // cargo 直跑时 `main.rs` 已做过并 mark，整段跳过。失败语义与 `main.rs`
+        // 一致：次实例/旧版占锁以退出码结束，宿主错误记到 boot_error 落下方错误槽。
+        if let Err(code) = crate::start_packaged_process() {
+            std::process::exit(i32::from(code));
+        }
+    }
+
     if !synthetic {
         // 没有宿主时界面不许假装“已连接”：把启动失败的那句话直接放进错误槽。
         if service::service().is_none() {

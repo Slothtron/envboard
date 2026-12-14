@@ -22,7 +22,11 @@ pub const TAGLINE: &str = "工作台 · 代理";
 pub const WINDOW_TITLE: &str = "envboard 代理工作台";
 
 /// AppUserModelID：任务栏分组、通知归属都靠它；改它等于改名。
-pub const APP_ID: &str = "dev.myclaw.envboard";
+///
+/// 必须与 `nsh.json` 的 `id` 逐字一致：后者是 `nsh package` 打出的安装器
+/// `AppId`（就地升级与卸载键，同时写进包内 `nsh/app.json` 与生成运行器的
+/// `app_id`），两边不一致会出现「任务栏一个身份、安装器另一个身份」。
+pub const APP_ID: &str = "io.github.slothtron.envboard";
 
 const ICON_FILE: &str = "envboard.ico";
 

@@ -1,0 +1,8 @@
+{
+  "name": "envboard",
+  "id": "io.github.slothtron.envboard",
+  "icon": "assets/icon.png",
+  "theme": "../../ui/themes/default.json",
+  "rust": ".",
+  "root": "App"
+}
