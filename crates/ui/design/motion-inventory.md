@@ -1,5 +1,11 @@
 # 动效清单（envboard NSH 界面）
 
+> **历史文档（2026-12-18 归档）**：本文件描述的是 envboard 自建设计系统的实现，
+> 该系统已在「换用 nsh-longbridge 官方设计系统」中**整体删除**（见 `CHANGELOG.md`
+> 未发布段与 `AGENTS.md` §5a/§5b）。保留此文件只为记录当时的决策过程；其中提到的
+> `tokens.rs` / `primitives.rs` / `forms.rs` / `atoms.rs` / `metrics.rs` / `font.rs`
+> 均不再存在。当前观感以 `crates/ui/themes/default.json`（库的默认设计）为准。
+
 每屏动工前先过这张表；新增状态变化先在此登记工具与令牌，落后再更新状态。
 判据出处：LobeUI 规格摘要 §3（Tabs 指示器弹簧 280ms / 阻尼 0.85）、
 NSH 0.9.0 原生能力实测（2026-12-11 探针）与源码复核

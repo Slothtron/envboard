@@ -6,7 +6,7 @@
 use nsh_core::prelude::*;
 use nsh_longbridge::{
     AlertVariant, ButtonVariant, IconName, alert, alert_description, alert_title, button, card,
-    card_content, card_header, card_title, description_details, description_item, description_list,
+    card_content, card_title, description_details, description_item, description_list,
     description_term, separator,
 };
 
@@ -21,15 +21,25 @@ pub fn cert_page(ctx: Ctx) -> impl IntoElement {
     let card = card()
         .app_class(Some("w-[880px]".into()))
         .child(
-            card_header()
-                .child(card_title().child("证书"))
-                .child(envboard_ui::chrome::muted_text(
-                    "共享 CA · 当前用户信任库 · 免管理员",
-                ))
-                .child(view().flex_1())
+            // 头一行：标题 + 说明在左，动作在右（不用卡片的 grid，避免动作被折行）。
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(12.0))
+                .p(px(24.0))
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .flex_1()
+                        .child(card_title().child("证书"))
+                        .child(envboard_ui::chrome::muted_text(
+                            "共享 CA · 当前用户信任库 · 免管理员",
+                        )),
+                )
                 .child(
                     button()
-                        .variant(ButtonVariant::Ghost)
+                        .variant(ButtonVariant::Outline)
                         .on_press(move |_: &_| actions::refresh_ca(ctx))
                         .child("重新读取"),
                 ),

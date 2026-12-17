@@ -2,7 +2,7 @@ use nsh_core::prelude::*;
 
 use nsh_longbridge::{
     ButtonVariant, FieldErrors, IconName, SelectItem, Size, button, checkbox, field,
-    field_description, field_error, field_label, input, select, separator, textarea,
+    field_description, field_error, field_label, input, select, textarea,
 };
 
 use crate::actions::{self, Ctx};
@@ -430,14 +430,18 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                 })
                 .child(
                     nsh_longbridge::dialog_content()
-                        .app_class(Some("w-[760px] max-h-[85vh] overflow-y-auto".into()))
+                        .app_class(Some("w-[760px]".into()))
                         .child(
                             nsh_longbridge::dialog_header()
                                 .child(nsh_longbridge::dialog_title().child(title))
                                 .child(nsh_longbridge::dialog_description().child(note)),
                         )
-                        .children(body)
-                        .child(separator())
+                        // 长表单：正文自己滚，header 与 footer 不动。
+                        .child(
+                            nsh_longbridge::scroll_area()
+                                .app_class(Some("flex-auto".into()))
+                                .child(view().flex_col().gap(px(16.0)).children(body)),
+                        )
                         .child(
                             nsh_longbridge::dialog_footer()
                                 .child(

@@ -1,5 +1,11 @@
 # NSH Design Guides 对齐方案（EB-UI-GUIDES-01）
 
+> **历史文档（2026-12-18 归档）**：本文件描述的是 envboard 自建设计系统的实现，
+> 该系统已在「换用 nsh-longbridge 官方设计系统」中**整体删除**（见 `CHANGELOG.md`
+> 未发布段与 `AGENTS.md` §5a/§5b）。保留此文件只为记录当时的决策过程；其中提到的
+> `tokens.rs` / `primitives.rs` / `forms.rs` / `atoms.rs` / `metrics.rs` / `font.rs`
+> 均不再存在。当前观感以 `crates/ui/themes/default.json`（库的默认设计）为准。
+
 状态：已确认并进入实施（2026-12-14：§10 七项决策全部拍板；阶段 0
 探针已完成；阶段 1 语义补齐已交付待验收，见文末阶段 1 交付记录）。基线：
 `feat/request-pipeline@abbf27a`，本方案在 worktree 分支

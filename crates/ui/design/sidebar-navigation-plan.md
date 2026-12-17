@@ -1,5 +1,11 @@
 # 侧边导航迭代方案（EB-UI-SIDEBAR-01）
 
+> **历史文档（2026-12-18 归档）**：本文件描述的是 envboard 自建设计系统的实现，
+> 该系统已在「换用 nsh-longbridge 官方设计系统」中**整体删除**（见 `CHANGELOG.md`
+> 未发布段与 `AGENTS.md` §5a/§5b）。保留此文件只为记录当时的决策过程；其中提到的
+> `tokens.rs` / `primitives.rs` / `forms.rs` / `atoms.rs` / `metrics.rs` / `font.rs`
+> 均不再存在。当前观感以 `crates/ui/themes/default.json`（库的默认设计）为准。
+
 状态：已落地（2026-12-11，用户确认「按推荐」：分组式侧栏、宽 200、
 状态条保等价、抓包状态条不顺手改）。前置：B 档视觉重构已合入特性分支
 `feat/ui-visual-rebuild-b`（`39ba6d4`）；本迭代增量在其上（未提交）。

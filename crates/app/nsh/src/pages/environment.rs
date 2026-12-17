@@ -151,6 +151,7 @@ fn instance_table(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> im
     });
 
     data_table()
+        .app_class(Some("h-full w-full".into()))
         .size(Size::Lg)
         .accessibility_label("环境列表")
         .columns(columns)
@@ -335,6 +336,14 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
         .z_index(1)
         .w(px(envboard_ui::layout::DRAWER_W))
         .flex_col()
+        // 抽屉是浮层：不透明面 + 一圈描边 + 投影，否则下面的列表会透上来。
+        .rounded(envboard_ui::chrome::radius_lg())
+        .border_1()
+        .border_color(envboard_ui::chrome::divider())
+        .bg(envboard_ui::chrome::layer_bg())
+        .shadow_lg()
+        .shadow_color(envboard_ui::chrome::shadow_color())
+        .overflow_hidden()
         .child(
             // 抽屉头
             view()
