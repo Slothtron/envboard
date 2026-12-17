@@ -686,7 +686,7 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
                 Box::new(move || actions::go_route(cx, Route::Rules)),
             ));
             children.push(item(
-                IconName::ArrowRight,
+                IconName::Archive,
                 "上游代理",
                 route.get() == Route::Proxies,
                 Box::new(move || actions::go_route(cx, Route::Proxies)),
@@ -710,7 +710,7 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
                 Box::new(move || actions::go_route(cx, Route::Capture)),
             ));
             children.push(item(
-                IconName::CircleCheck,
+                IconName::Check,
                 "证书",
                 route.get() == Route::Certificate,
                 Box::new(move || actions::go_route(cx, Route::Certificate)),
