@@ -154,7 +154,7 @@ where
         .caret_color(|| color(t::brand()))
         .selection_color(|| color(t::selection()))
         .w_full()
-        .px(px(12.0))
+        .px(px(m::SPACE_5))
         .text_size(px(f::CAPTION))
         .font_family(f::FONT_TEXT)
         .text_color(t::ink)
@@ -234,6 +234,24 @@ where
     text_input(value, on_change, placeholder).masked(true)
 }
 
+/// 字段错误态：给输入框挂上临界红边（与 [`FormField::error`] 的红字附注
+/// 成对出现）。`invalid` 每帧求值，校验结论是纯函数（见 model 的
+/// `*_error`），页面不自己拼边框色。焦点态仍走品牌边（正在改这个
+/// 字段时不必继续红着边），回到常态即恢复错误边。
+pub fn invalid<E>(input: Input, invalid: E) -> Input
+where
+    E: IntoReactive<bool> + 'static,
+{
+    let invalid = invalid.into_reactive();
+    input.border_color(move || {
+        if invalid.get() {
+            t::critical()
+        } else {
+            t::control_stroke()
+        }
+    })
+}
+
 /// 下拉选择框。`value` 是受控值，`on_change` 只报告用户选择，不另建状态。
 pub fn select<I, V, O>(
     items: I,
@@ -264,7 +282,7 @@ where
         view()
             .w_full()
             .h(px(m::CONTROL_H))
-            .px(px(12.0))
+            .px(px(m::SPACE_5))
             .flex_row()
             .items_center()
             .rounded(move || Length::from(nsh_base::theme().radius))
@@ -298,7 +316,7 @@ where
         .disabled(disabled.into_reactive())
         .trigger(trigger())
         .popup_style(|s| {
-            s.p(px(4.0))
+            s.p(px(m::SPACE_2))
                 .rounded(px(m::OVERLAY_RADIUS))
                 .border_1()
                 .border_color(t::card_stroke)
@@ -313,8 +331,8 @@ where
             "hover:bg-eb-subtle-hover focus:bg-selection focus:text-eb-brand-ink disabled:text-eb-text-disabled",
         )
         .item_style(|s| {
-            s.px(px(12.0))
-                .py(px(8.0))
+            s.px(px(m::SPACE_5))
+                .py(px(m::SPACE_4))
                 .rounded(m::radius)
                 .text_size(px(f::CAPTION))
                 .font_family(f::FONT_TEXT)
@@ -342,7 +360,7 @@ where
         .disabled(disabled.into_reactive())
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(m::SPACE_4))
         .focus_visible(focus_ring)
         .disabled_style(|s| s.opacity(0.55))
         .indicator_style(|s| {
@@ -356,10 +374,7 @@ where
                 .checked(|s| s.bg(t::brand).border_color(t::brand))
         })
         .indicator(when(indicator_checked, || {
-            text("✓")
-                .text_size(px(12.0))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::on_brand)
+            crate::atoms::icon(crate::atoms::IconKind::Check, 12.0, t::on_brand)
         }))
         .on_change(move |next: &bool| on_change(*next))
         .child(
@@ -387,7 +402,7 @@ where
         .disabled(disabled.into_reactive())
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(m::SPACE_4))
         .focus_visible(focus_ring)
         .disabled_style(|s| s.opacity(0.55))
         .track_style(|s| {
@@ -429,6 +444,58 @@ pub enum ButtonVariant {
     Text,
 }
 
+/// 按钮尺寸轴，与 [`ButtonVariant`] 正交（采纳 locus `btn.rs` 的契约：
+/// 变体决定长相，尺寸决定高矮，两轴互不越界）。
+///
+/// `Default` 刻意保持尺寸耦合的历史高度——填充与次要按钮 `CONTROL_H`（32）、
+/// 文字按钮 `CONTROL_H_SM`（26）——已有调用点零像素变化；`Compact` 则把所有
+/// 变体收进紧凑档（26px，横内边距同步缩小）。将来若要让文字按钮也进标准档，
+/// 只改这里的尺寸表，不动任何调用点。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonSize {
+    /// 标准档：填充/次要 32px 高、文字 26px 高（历史映射，见上）。
+    #[default]
+    Default,
+    /// 紧凑档：全部变体 26px 高，行内与工具条的密度档。
+    Compact,
+}
+
+impl ButtonSize {
+    /// 本尺寸下按钮的高。高度只许从这里取，页面与别名不许自钉。
+    pub fn height(self, variant: ButtonVariant) -> f32 {
+        match self {
+            ButtonSize::Compact => m::CONTROL_H_SM,
+            ButtonSize::Default => match variant {
+                ButtonVariant::Text => m::CONTROL_H_SM,
+                ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
+                    m::CONTROL_H
+                }
+            },
+        }
+    }
+
+    fn pad_x(self, variant: ButtonVariant) -> f32 {
+        match self {
+            ButtonSize::Default => match variant {
+                ButtonVariant::Text => m::SPACE_4,
+                _ => m::SPACE_6,
+            },
+            ButtonSize::Compact => match variant {
+                ButtonVariant::Text => m::SPACE_4,
+                _ => m::SPACE_5,
+            },
+        }
+    }
+}
+
+fn default_button_ink(variant: ButtonVariant) -> fn() -> AdaptiveColor {
+    match variant {
+        ButtonVariant::Primary | ButtonVariant::Destructive => t::on_brand,
+        ButtonVariant::Secondary => t::ink,
+        ButtonVariant::Text => t::ink_secondary,
+    }
+}
+
 /// 统一按钮，包含 hover、pressed、focus-visible 与 disabled 状态。
 ///
 /// 标签、墨色、禁用态都从这里的同一份样式出；页面不再自备按钮构造。
@@ -445,12 +512,38 @@ where
     L: IntoReactive<SharedString> + 'static,
     O: Fn() + 'static,
 {
-    let default_ink: fn() -> AdaptiveColor = match variant {
-        ButtonVariant::Primary | ButtonVariant::Destructive => t::on_brand,
-        ButtonVariant::Secondary => t::ink,
-        ButtonVariant::Text => t::ink_secondary,
-    };
-    button_with_ink(label, variant, default_ink, disabled, on_press)
+    button_with_ink(
+        label,
+        variant,
+        default_button_ink(variant),
+        disabled,
+        on_press,
+    )
+}
+
+/// 带尺寸轴的统一按钮：[`button`] 的标准档之外，紧凑场景走这里。
+/// 墨色仍按变体默认（见 `default_button_ink`），不另开一套样式。
+pub fn button_sized<L, O>(
+    label: L,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: impl IntoReactive<bool>,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    O: Fn() + 'static,
+{
+    button_core(
+        Some(label),
+        variant,
+        size,
+        default_button_ink(variant),
+        disabled,
+        false,
+        None,
+        on_press,
+    )
 }
 
 /// [`button`] 的墨色可覆盖版：操作列按语义取 `t::critical` / `t::brand_ink` 等角色时
@@ -487,7 +580,16 @@ where
     B: IntoReactive<bool> + 'static,
     O: Fn() + 'static,
 {
-    button_core(label, variant, ink, disabled, busy, None, on_press)
+    button_core(
+        Some(label),
+        variant,
+        ButtonSize::Default,
+        ink,
+        disabled,
+        busy,
+        None,
+        on_press,
+    )
 }
 
 /// 带图标与忙态的按钮：图标走 `atoms::icon`（标签左侧），墨色与标签同步
@@ -507,12 +609,85 @@ where
     B: IntoReactive<bool> + 'static,
     O: Fn() + 'static,
 {
-    button_core(label, variant, ink, disabled, busy, Some(icon), on_press)
+    button_with_icon_sized(
+        label,
+        variant,
+        ButtonSize::Default,
+        ink,
+        disabled,
+        busy,
+        icon,
+        on_press,
+    )
 }
 
-fn button_core<L, I, B, O>(
+/// 带尺寸轴的图标按钮：[`button_with_icon`] 的尺寸轴版。工具条同排收紧时
+/// 走 `Compact`（26px），与同排文字按钮同高（见采纳文档 §6 P1-2）。
+// 八参即按钮的八个正交轴，内部转发 button_core；再打包 struct 只是搬家。
+#[allow(clippy::too_many_arguments)]
+pub fn button_with_icon_sized<L, I, B, O>(
     label: L,
     variant: ButtonVariant,
+    size: ButtonSize,
+    ink: I,
+    disabled: impl IntoReactive<bool>,
+    busy: B,
+    icon: crate::atoms::IconKind,
+    on_press: O,
+) -> ButtonElement
+where
+    L: IntoReactive<SharedString> + 'static,
+    I: Fn() -> AdaptiveColor + Copy + 'static,
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_core(
+        Some(label),
+        variant,
+        size,
+        ink,
+        disabled,
+        busy,
+        Some(icon),
+        on_press,
+    )
+}
+
+/// 方形纯图标按钮（采纳 locus `btn::icon`）：边长等于该尺寸档的按钮高，
+/// 图标 14px 居中，无文字标签。给行内操作与工具条图标位用；需要读屏名称时
+/// 由调用方用 [`crate::overlays::with_hint_on`] 或页面文案兜底，本层不发明
+/// 第二套无障碍标签口。样式与 [`button`] 共用 `button_core` 一份实现。
+pub fn icon_button<B, O>(
+    kind: crate::atoms::IconKind,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: impl IntoReactive<bool>,
+    busy: B,
+    on_press: O,
+) -> ButtonElement
+where
+    B: IntoReactive<bool> + 'static,
+    O: Fn() + 'static,
+{
+    button_core(
+        None::<SharedString>,
+        variant,
+        size,
+        default_button_ink(variant),
+        disabled,
+        busy,
+        Some(kind),
+        on_press,
+    )
+}
+
+// 参数即按钮的八个正交轴（标签/变体/尺寸/墨色/禁用/忙态/图标/回调），仅本模块内调用，
+// 再打包成结构体只是搬家，不减耦合。
+#[allow(clippy::too_many_arguments)]
+fn button_core<L, I, B, O>(
+    label: Option<L>,
+    variant: ButtonVariant,
+    size: ButtonSize,
     ink: I,
     disabled: impl IntoReactive<bool>,
     busy: B,
@@ -529,12 +704,15 @@ where
     let disabled_ink = disabled.clone();
     let busy = busy.into_reactive();
     let busy_ink = busy.clone();
-    let (height, horizontal): (f32, f32) = match variant {
-        ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
-            (m::CONTROL_H, 16.0)
-        }
-        ButtonVariant::Text => (m::CONTROL_H_SM, 8.0),
+    // 高与横内边距只从尺寸表取（见 ButtonSize）；纯图标按钮边长等于高、内边距归零。
+    let height = size.height(variant);
+    let horizontal = if label.is_none() {
+        0.0
+    } else {
+        size.pad_x(variant)
     };
+    let icon_only = label.is_none();
+    let has_label = label.is_some();
 
     let mut button = base_button()
         // 原生 `ButtonProps`：禁用态与读屏角色由基座持有；本族按钮均为按压动作，
@@ -569,39 +747,47 @@ where
         ButtonVariant::Text => button.hover(|s| s.bg(t::hover_fill)),
     };
 
+    if icon_only {
+        button = button.w(px(height));
+    }
     if let Some(kind) = icon {
         let icon_disabled = disabled_ink.clone();
         let icon_busy = busy_ink.clone();
-        button = button
-            .child(crate::atoms::icon(kind, 14.0, move || {
-                if icon_disabled.get() || icon_busy.get() {
-                    t::ink_disabled()
-                } else {
-                    ink()
-                }
-            }))
-            .child(view().w(px(6.0)));
+        button = button.child(crate::atoms::icon(kind, 14.0, move || {
+            if icon_disabled.get() || icon_busy.get() {
+                t::ink_disabled()
+            } else {
+                ink()
+            }
+        }));
+        // 图标与文字同排时才垫间隙；纯图标按钮只有一个子元素，居中即可。
+        if has_label {
+            button = button.child(view().w(px(m::SPACE_3)));
+        }
     }
 
-    let label_weight = match variant {
-        ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
-            f::W_MEDIUM
-        }
-        ButtonVariant::Text => f::W_NORMAL,
-    };
-    button.child(
-        text(label)
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .font_weight(label_weight)
-            .text_color(move || {
-                if disabled_ink.get() || busy_ink.get() {
-                    t::ink_disabled()
-                } else {
-                    ink()
-                }
-            }),
-    )
+    if let Some(label) = label {
+        let label_weight = match variant {
+            ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Destructive => {
+                f::W_MEDIUM
+            }
+            ButtonVariant::Text => f::W_NORMAL,
+        };
+        button = button.child(
+            text(label)
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .font_weight(label_weight)
+                .text_color(move || {
+                    if disabled_ink.get() || busy_ink.get() {
+                        t::ink_disabled()
+                    } else {
+                        ink()
+                    }
+                }),
+        );
+    }
+    button
 }
 
 // 四个语义别名只有转发，没有第二份样式：页面按语义挑名字，改样式只改上面的 button。
@@ -747,6 +933,36 @@ mod tests {
             .error("名称不能为空");
         assert_eq!(field.label, "名称");
         assert_eq!(field.support_text(), Some(("名称不能为空", true)));
+    }
+
+    #[test]
+    fn button_size_is_orthogonal_and_default_keeps_legacy_heights() {
+        // Default 必须保持历史逐变体高度（已有调用点零像素变化的承诺）。
+        for variant in [
+            ButtonVariant::Primary,
+            ButtonVariant::Secondary,
+            ButtonVariant::Destructive,
+        ] {
+            assert_eq!(ButtonSize::Default.height(variant), m::CONTROL_H);
+            assert_eq!(ButtonSize::Compact.height(variant), m::CONTROL_H_SM);
+        }
+        assert_eq!(
+            ButtonSize::Default.height(ButtonVariant::Text),
+            m::CONTROL_H_SM
+        );
+        assert_eq!(
+            ButtonSize::Compact.height(ButtonVariant::Text),
+            m::CONTROL_H_SM
+        );
+        assert_eq!(
+            ButtonSize::Default.pad_x(ButtonVariant::Primary),
+            m::SPACE_6
+        );
+        assert_eq!(ButtonSize::Default.pad_x(ButtonVariant::Text), m::SPACE_4);
+        assert_eq!(
+            ButtonSize::Compact.pad_x(ButtonVariant::Primary),
+            m::SPACE_5
+        );
     }
 
     #[test]

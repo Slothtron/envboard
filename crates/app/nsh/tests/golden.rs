@@ -1,4 +1,4 @@
-//! 界面 golden：十三张基线逐像素守着“改原语不动页面”（深色三张：env/drawer/settings/capture）。
+//! 界面 golden：十五张基线逐像素守着“改原语不动页面”（深色三张：env/drawer/settings/capture）。
 //!
 //! 为什么不是 `cargo test` 的常规项：它要真桌面（拉起 exe、等窗口、抓客户区）。
 //! 所以标 `#[ignore]`，由
@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 /// `PrintWindow(PW_RENDERFULLCONTENT)` 会把它一起拍进来 —— 也就是说
 /// “遮罩有没有盖满、卡片有没有居中”这两件事从此有像素守着。
 /// M5 再补两张抓包页：列表（瘦行 + 两列筛选入口）与详情（美化态正文）。
-const CASES: [(&str, &[(&str, &str)]); 13] = [
+/// 编辑器两张（环境/代理新建态）补上表单面的像素守门（F6）。
+const CASES: [(&str, &[(&str, &str)]); 15] = [
     ("env-light", &[("NG_PAGE", "env")]),
     ("env-dark", &[("NG_PAGE", "env"), ("NG_DARK", "1")]),
     ("drawer-light", &[("NG_PAGE", "env"), ("NG_DRAWER", "1")]),
@@ -59,6 +60,14 @@ const CASES: [(&str, &[(&str, &str)]); 13] = [
     ),
     ("rules-light", &[("NG_PAGE", "rules")]),
     ("proxies-light", &[("NG_PAGE", "proxies")]),
+    (
+        "env-editor-light",
+        &[("NG_PAGE", "env"), ("NG_ENV_EDITOR", "1")],
+    ),
+    (
+        "proxy-editor-light",
+        &[("NG_PAGE", "proxies"), ("NG_PROXY_EDITOR", "1")],
+    ),
 ];
 
 fn golden_dir() -> PathBuf {

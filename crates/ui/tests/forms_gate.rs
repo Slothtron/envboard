@@ -215,6 +215,39 @@ fn sidebar_destinations_share_one_tabs_container() {
 }
 
 #[test]
+fn button_size_axis_and_icon_button_have_one_definition() {
+    // locus 采纳（见 .agents/design/ui-locus-adoption.md）：变体×尺寸正交，
+    // 高与横内边距只许从 ButtonSize 尺寸表取；方形纯图标按钮与文字按钮共用
+    // button_core，primitives 只按旧名再导出，不许再藏第二份定义。
+    for name in [
+        "pub enum ButtonSize",
+        "pub fn button_sized<",
+        "pub fn icon_button<",
+        "let height = size.height(variant)",
+        "size.pad_x(variant)",
+    ] {
+        assert!(
+            FORMS.contains(name),
+            "尺寸轴契约 `{name}` 必须从 forms 定义"
+        );
+    }
+    assert!(
+        PRIMITIVES.contains("icon_button as btn_icon"),
+        "primitives 应按旧名导出纯图标按钮（btn_icon）"
+    );
+    for forbidden in [
+        "pub fn icon_button",
+        "pub fn btn_icon",
+        "pub enum ButtonSize",
+    ] {
+        assert!(
+            !PRIMITIVES.contains(forbidden),
+            "`{forbidden}` 不得在 primitives 重复定义：尺寸轴与按钮样式只有 forms 一份"
+        );
+    }
+}
+
+#[test]
 fn atoms_do_not_duplicate_button_styles() {
     // 按钮的唯一样式定义在 forms；atoms.rs 自建原子时不许再藏一份按钮皮肤。
     // 文件 P2 才建，缺失时本条自动放行。

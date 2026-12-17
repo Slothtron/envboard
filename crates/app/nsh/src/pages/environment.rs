@@ -1,5 +1,6 @@
 use nsh_core::prelude::*;
 
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -223,7 +224,7 @@ fn env_row_at(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement 
             COL_LISTEN,
         )
         .into_element(),
-        ui::quiet_cell(
+        ui::quiet_cell_live(
             move || {
                 rows.with(|r| {
                     r.get(at.index())
@@ -232,6 +233,8 @@ fn env_row_at(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement 
                 })
             },
             COL_RULES,
+            move || rows.with(|r| r.get(at.index()).map(|e| e.rules_missing).unwrap_or(false)),
+            ui::Tone::Caution,
         )
         .into_element(),
         // `EnvView` 没有“最近活动”字段：不编时间，代之以健康原因（有就写，没有写 —）。
@@ -311,16 +314,23 @@ fn action_cell(at: Position, rows: Memo<Vec<Env>>, ctx: Ctx) -> impl IntoElement
         ))
         .child(ui::spacer(2.0))
         .child(ui::with_hint_on(
-            ui::btn_text("⋯", t::ink_tertiary, move || {
-                actions::open_drawer(
-                    ctx,
-                    rows.with(|r| {
-                        r.get(at.index())
-                            .map(|e| e.name.clone())
-                            .unwrap_or_default()
-                    }),
-                )
-            }),
+            ui::btn_icon(
+                ui::IconKind::MoreHorizontal,
+                ButtonVariant::Text,
+                ButtonSize::Compact,
+                false,
+                false,
+                move || {
+                    actions::open_drawer(
+                        ctx,
+                        rows.with(|r| {
+                            r.get(at.index())
+                                .map(|e| e.name.clone())
+                                .unwrap_or_default()
+                        }),
+                    )
+                },
+            ),
             "查看详情",
         ))
         .child(ui::spacer(4.0))
@@ -391,7 +401,14 @@ fn drawer_head(name: String, health: Health, open: Signal<bool>) -> impl IntoEle
         .child(model::status_cell_for(health, COL_STATUS))
         .child(view().flex_1())
         .child(ui::with_hint_on(
-            ui::btn_text("✕", t::ink_secondary, move || open.set(false)),
+            ui::btn_icon(
+                ui::IconKind::X,
+                ButtonVariant::Text,
+                ButtonSize::Compact,
+                false,
+                false,
+                move || open.set(false),
+            ),
             "关闭",
         ))
 }
@@ -458,26 +475,45 @@ fn drawer_footer(ctx: Ctx, name: Signal<String>) -> impl IntoElement {
         .items_center()
         .border_t_1()
         .border_color(t::divider)
-        .child(ui::btn_primary_icon(
+        .child(forms::button_with_icon_sized(
             "复制地址",
+            ButtonVariant::Primary,
+            ButtonSize::Compact,
+            t::on_brand,
+            false,
+            false,
             ui::IconKind::Copy,
             move || actions::copy_proxy(ctx, command.get()),
         ))
         .child(ui::spacer(8.0))
-        .child(ui::btn_subtle("换个端口", move || {
-            actions::reallocate_port(ctx, name.get())
-        }))
+        .child(forms::button_sized(
+            "换个端口",
+            ButtonVariant::Secondary,
+            ButtonSize::Compact,
+            false,
+            move || actions::reallocate_port(ctx, name.get()),
+        ))
         .child(ui::spacer(8.0))
         // 行菜单是抓包页的快捷入口：先选好环境，再切到「抓包」目的地。
-        .child(ui::btn_subtle("抓包日志", move || {
-            ctx.capture_env.set(Some(name.get()));
-            ctx.drawer.set(false);
-            actions::go_route(ctx, crate::model::Route::Capture);
-        }))
+        .child(forms::button_sized(
+            "抓包日志",
+            ButtonVariant::Secondary,
+            ButtonSize::Compact,
+            false,
+            move || {
+                ctx.capture_env.set(Some(name.get()));
+                ctx.drawer.set(false);
+                actions::go_route(ctx, crate::model::Route::Capture);
+            },
+        ))
         .child(view().flex_1())
-        .child(ui::btn_subtle("编辑配置", move || {
-            actions::open_env_editor(ctx, name.get())
-        }))
+        .child(forms::button_sized(
+            "编辑配置",
+            ButtonVariant::Secondary,
+            ButtonSize::Compact,
+            false,
+            move || actions::open_env_editor(ctx, name.get()),
+        ))
         .child(ui::spacer(8.0))
         // 删除不直接做：先弹确认（全仓唯一不可逆的动作，也是唯一用胭脂填充的按钮）。
         .child(ui::btn_text("删除环境", t::critical, move || {

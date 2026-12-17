@@ -1,6 +1,6 @@
 use nsh_core::prelude::*;
 
-use envboard_ui::forms::{self, ButtonVariant, SelectItem};
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant, SelectItem};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -122,9 +122,10 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                 "热字段即时生效；名称、监听与凭据字段保存后需重启实例"
             };
 
-            let body = vec![
-                forms::form_field(
-                    "环境名称",
+            // 字段级错误（F2）：判据在 model 的 name_error/port_error，这里只接线。
+            let mut name_field = forms::form_field(
+                "环境名称",
+                forms::invalid(
                     forms::text_input(
                         move || {
                             ctx.env_editor
@@ -136,9 +137,44 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                         "例如 dev",
                     )
                     .readonly(locked || editing || busy),
-                )
-                .description("编辑态名称只读；新建后默认为停止态")
-                .into_element(),
+                    move || {
+                        ctx.env_editor
+                            .get()
+                            .is_some_and(|editor| editor.draft.name_error().is_some())
+                    },
+                ),
+            );
+            name_field = match editor.draft.name_error() {
+                Some(msg) => name_field.error(msg),
+                None => name_field.description("编辑态名称只读；新建后默认为停止态"),
+            };
+            let mut port_field = forms::form_field(
+                "端口",
+                forms::invalid(
+                    forms::text_input(
+                        move || {
+                            ctx.env_editor
+                                .get()
+                                .map(|editor| editor.draft.listen_port)
+                                .unwrap_or_default()
+                        },
+                        set_text(|draft, next| draft.listen_port = next.to_owned(), ctx),
+                        "1..=65535",
+                    )
+                    .readonly(locked || busy || !editor.draft.auto_port),
+                    move || {
+                        ctx.env_editor
+                            .get()
+                            .is_some_and(|editor| editor.draft.port_error().is_some())
+                    },
+                ),
+            );
+            if let Some(msg) = editor.draft.port_error() {
+                port_field = port_field.error(msg);
+            }
+
+            let body = vec![
+                name_field.into_element(),
                 forms::form_field(
                     "监听地址",
                     forms::text_input(
@@ -154,21 +190,7 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                     .readonly(locked || busy),
                 )
                 .into_element(),
-                forms::form_field(
-                    "端口",
-                    forms::text_input(
-                        move || {
-                            ctx.env_editor
-                                .get()
-                                .map(|editor| editor.draft.listen_port)
-                                .unwrap_or_default()
-                        },
-                        set_text(|draft, next| draft.listen_port = next.to_owned(), ctx),
-                        "1..=65535",
-                    )
-                    .readonly(locked || busy || !editor.draft.auto_port),
-                )
-                .into_element(),
+                port_field.into_element(),
                 forms::checkbox(
                     "自动分配端口",
                     move || {
@@ -362,7 +384,7 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                 )
                 .into_element(),
             ];
-            let shell = ui::dialog_shell(760.0, title.clone(), note);
+            let shell = ui::dialog_shell(m::DIALOG_W_XL, title.clone(), note);
             nsh_base::dialog()
                 .label(title)
                 .animation(ModalAnimation::Fade)
@@ -405,49 +427,37 @@ fn capability_bound_row(ctx: Ctx, index: usize, name: String, busy: bool) -> imp
                     .text_color(t::ink),
             ),
         )
-        .child(
-            view()
-                .w(px(28.0))
-                .flex_row()
-                .justify_center()
-                .child(forms::button(
-                    "↑",
-                    ButtonVariant::Text,
-                    move || busy || index == 0,
-                    move || move_capability(ctx, &up_name, -1),
-                )),
-        )
-        .child(
-            view()
-                .w(px(28.0))
-                .flex_row()
-                .justify_center()
-                .child(forms::button(
-                    "↓",
-                    ButtonVariant::Text,
-                    move || {
-                        busy || index + 1
-                            >= ctx
-                                .env_editor
-                                .get()
-                                .map(|editor| editor.draft.capabilities.len())
-                                .unwrap_or(0)
-                    },
-                    move || move_capability(ctx, &down_name, 1),
-                )),
-        )
-        .child(
-            view()
-                .w(px(28.0))
-                .flex_row()
-                .justify_center()
-                .child(forms::button(
-                    "×",
-                    ButtonVariant::Text,
-                    move || busy,
-                    move || remove_capability(ctx, &remove_name),
-                )),
-        )
+        .child(ui::btn_icon(
+            ui::IconKind::ChevronUp,
+            ButtonVariant::Text,
+            ButtonSize::Compact,
+            move || busy || index == 0,
+            false,
+            move || move_capability(ctx, &up_name, -1),
+        ))
+        .child(ui::btn_icon(
+            ui::IconKind::ChevronDown,
+            ButtonVariant::Text,
+            ButtonSize::Compact,
+            move || {
+                busy || index + 1
+                    >= ctx
+                        .env_editor
+                        .get()
+                        .map(|editor| editor.draft.capabilities.len())
+                        .unwrap_or(0)
+            },
+            false,
+            move || move_capability(ctx, &down_name, 1),
+        ))
+        .child(ui::btn_icon(
+            ui::IconKind::X,
+            ButtonVariant::Text,
+            ButtonSize::Compact,
+            move || busy,
+            false,
+            move || remove_capability(ctx, &remove_name),
+        ))
 }
 
 fn move_capability(ctx: Ctx, name: &str, delta: isize) {

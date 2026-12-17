@@ -1,6 +1,6 @@
 use nsh_core::prelude::*;
 
-use envboard_ui::forms::{self, ButtonVariant};
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -35,9 +35,10 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         .child(ui::search_input("搜索规则集或引用环境", search))
         .child(ui::spacer(12.0))
         .child(view().flex_1())
-        .child(forms::button_with_icon(
+        .child(forms::button_with_icon_sized(
             "导入规则集",
             ButtonVariant::Primary,
+            ButtonSize::Compact,
             t::on_brand,
             move || ctx.rule_editor.get().is_some_and(|editor| editor.busy),
             false,
@@ -45,9 +46,13 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
             move || actions::import_rule(ctx),
         ))
         .child(ui::spacer(8.0))
-        .child(forms::text_button_with_icon(
+        .child(forms::button_with_icon_sized(
             "刷新",
+            ButtonVariant::Text,
+            ButtonSize::Compact,
             t::ink_secondary,
+            false,
+            false,
             ui::IconKind::Refresh,
             move || actions::refresh_rules(ctx),
         ))
@@ -158,9 +163,10 @@ fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement
                     move || false,
                     move || actions::open_rule(ctx, edit_name.clone(), true),
                 ))
-                .child(forms::button(
+                .child(forms::button_with_ink(
                     "删除",
                     ButtonVariant::Text,
+                    t::critical,
                     move || false,
                     move || actions::ask_delete_rule(ctx, &delete_item),
                 )),
@@ -244,7 +250,7 @@ pub fn rule_editor(ctx: Ctx) -> AnyElement {
                 .into_element(),
             ];
             let shell = ui::dialog_shell(
-                720.0,
+                m::DIALOG_W_MD,
                 title.clone(),
                 "hosts 风格规则；保存即热应用到绑定环境",
             );

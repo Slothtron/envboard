@@ -276,6 +276,20 @@ pub fn App() -> impl IntoElement {
         // 截图/基线用：直接把删除确认框摆出来（删的是样本里那个不健康的环境）。
         confirm.set(Some(actions::Confirm::delete_env("proxy-c")));
     }
+    if flag("NG_ENV_EDITOR") {
+        // 截图/基线用：直接把新建环境编辑器摆出来（空白新建草稿）。
+        env_editor.set(Some(model::form::EnvEditor::new(
+            model::form::EnvDraft::new(),
+        )));
+    }
+    if flag("NG_PROXY_EDITOR") {
+        // 截图/基线用：直接把新建上游代理编辑器摆出来（空白新建草稿）。
+        proxy_editor.set(Some(model::catalog::ProxyEditor::new(
+            model::form::ProxyDraft::new(),
+            false,
+            false,
+        )));
+    }
 
     if !synthetic && !crate::main_started() && service::service().is_none() {
         // 打包路径（`nsh package` 的 Windows 运行器直接 `Root::of::<App>()`，
@@ -709,7 +723,7 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
             .into_element(),
             ui::vspacer(2.0).into_element(),
             ui::sidebar_dest_live(
-                ui::IconKind::Shield,
+                ui::IconKind::Lock,
                 "证书",
                 icon_only,
                 move || route.get() == Route::Certificate,

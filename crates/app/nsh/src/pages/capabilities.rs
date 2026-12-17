@@ -8,7 +8,7 @@
 
 use nsh_core::prelude::*;
 
-use envboard_ui::forms::{self, ButtonVariant, SelectItem};
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant, SelectItem};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -52,9 +52,10 @@ fn capabilities_toolbar(ctx: Ctx) -> impl IntoElement {
         .flex_row()
         .items_center()
         .child(view().flex_1())
-        .child(forms::button_with_icon(
+        .child(forms::button_with_icon_sized(
             "新建能力实例",
             ButtonVariant::Primary,
+            ButtonSize::Compact,
             t::on_brand,
             move || {
                 kinds_empty
@@ -68,9 +69,13 @@ fn capabilities_toolbar(ctx: Ctx) -> impl IntoElement {
             move || actions::new_capability(ctx),
         ))
         .child(ui::spacer(8.0))
-        .child(forms::text_button_with_icon(
+        .child(forms::button_with_icon_sized(
             "刷新",
+            ButtonVariant::Text,
+            ButtonSize::Compact,
             t::ink_secondary,
+            false,
+            false,
             ui::IconKind::Refresh,
             move || actions::refresh_capabilities(ctx),
         ))
@@ -176,9 +181,10 @@ fn capability_row(ctx: Ctx, item: CapabilityItem) -> impl IntoElement {
                     move || false,
                     move || actions::open_capability(ctx, edit_name.clone()),
                 ))
-                .child(forms::button(
+                .child(forms::button_with_ink(
                     "删除",
                     ButtonVariant::Text,
+                    t::critical,
                     move || false,
                     move || actions::ask_delete_capability(ctx, &delete_item),
                 )),

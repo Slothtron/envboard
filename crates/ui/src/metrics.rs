@@ -44,6 +44,24 @@ pub const CONTROL_H_LG: f32 = 40.0;
 /// 表单标签、控件、说明之间的紧凑间距。
 pub const FIELD_GAP: f32 = 4.0;
 
+/// 间距尺度（采纳 locus `shell/scale.rs` 的 S1..S8，值同义同值）：间距一律取
+/// 这里的常量，不写裸 `px(12.0)`。取值：2 / 4 / 6 / 8 / 12 / 16 / 24 / 32。
+///
+/// 语义速查：`SPACE_1` 发丝级间隙、`SPACE_2` 紧凑间隙、`SPACE_3` 控件内间隙、
+/// `SPACE_4` 默认间隙 / 输入框横内边距、`SPACE_5` 节与行间隙 / 卡片内边距、
+/// `SPACE_6` 面板与对话框内边距、`SPACE_7` 页面段间隙、`SPACE_8` 页面外留白。
+/// 迁移纪律同 locus：逐文件替换、值恒等才换，不做大爆炸替换；页面侧字面量
+/// 随页面逐个迁移到这里。字形尺寸、图标边长、状态点直径这类结构尺寸不是
+/// 间距，不进这组常量。
+pub const SPACE_1: f32 = 2.0;
+pub const SPACE_2: f32 = 4.0;
+pub const SPACE_3: f32 = 6.0;
+pub const SPACE_4: f32 = 8.0;
+pub const SPACE_5: f32 = 12.0;
+pub const SPACE_6: f32 = 16.0;
+pub const SPACE_7: f32 = 24.0;
+pub const SPACE_8: f32 = 32.0;
+
 /// 三个子页签共用的搜索框宽度。
 pub const SEARCH_W: f32 = 300.0;
 
@@ -111,6 +129,13 @@ pub const DIALOG_W: f32 = 420.0;
 
 /// 设置框宽（放得下三档外观与版本行）。
 pub const DIALOG_W_LG: f32 = 480.0;
+
+/// 中型编辑框宽（规则编辑器：名称 + 正文多行框）。对话框宽四档：
+/// 420 确认 / 480 设置 / 720 规则 / 760 环境（采纳 locus 三档宽的同款分档纪律）。
+pub const DIALOG_W_MD: f32 = 720.0;
+
+/// 大型编辑框宽（环境编辑器：字段最多的一块）。
+pub const DIALOG_W_XL: f32 = 760.0;
 
 /// 状态形编码的条宽（选中 3 pt 竖条、告警 3 pt 横条都用它）。
 pub const BAR_W: f32 = 3.0;

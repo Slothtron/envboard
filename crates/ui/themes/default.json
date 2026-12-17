@@ -16,10 +16,10 @@
       "secondary": "#f0f0ed",
       "secondary-foreground": "#18181b",
       "muted": "#ededeb",
-      "muted-foreground": "#71717a",
+      "muted-foreground": "#66666f",
       "accent": "#f0f0ed",
       "accent-foreground": "#18181b",
-      "destructive": "#dc2626",
+      "destructive": "#d11f1f",
       "border": "#e4e4e0",
       "input": "#d4d4ce",
       "ring": "#2563eb",
@@ -37,7 +37,7 @@
       "eb-card-stroke": "#18181b1a",
       "eb-text-primary": "#18181b",
       "eb-text-secondary": "#52525b",
-      "eb-text-tertiary": "#71717a",
+      "eb-text-tertiary": "#66666f",
       "eb-text-disabled": "#a1a1aa",
       "eb-brand": "#2563eb",
       "eb-brand-hover": "#1d4ed8",
@@ -46,7 +46,7 @@
       "eb-success": "#15803d",
       "eb-caution": "#b45309",
       "eb-caution-dot": "#d97706",
-      "eb-critical": "#dc2626",
+      "eb-critical": "#d11f1f",
       "eb-critical-hover": "#b91c1c",
       "eb-scrim": "#18181b66",
       "eb-elevated": "#ffffff",
@@ -56,7 +56,7 @@
       "eb-shadow-tint": "#18181b33",
       "eb-success-weak": "#15803d14",
       "eb-caution-weak": "#d9770614",
-      "eb-critical-weak": "#dc262614"
+      "eb-critical-weak": "#d11f1f14"
     },
     "dark": {
       "background": "#171717",
@@ -73,7 +73,7 @@
       "muted-foreground": "#a3a3a0",
       "accent": "#2e2e2e",
       "accent-foreground": "#fafaf9",
-      "destructive": "#f87171",
+      "destructive": "#f98080",
       "border": "#3a3a38",
       "input": "#3a3a38",
       "ring": "#60a5fa",
@@ -100,7 +100,7 @@
       "eb-success": "#4ade80",
       "eb-caution": "#fcd34d",
       "eb-caution-dot": "#fbbf24",
-      "eb-critical": "#f87171",
+      "eb-critical": "#f98080",
       "eb-critical-hover": "#fca5a5",
       "eb-scrim": "#000000b3",
       "eb-elevated": "#2e2e2e",
@@ -110,7 +110,7 @@
       "eb-shadow-tint": "#00000080",
       "eb-success-weak": "#4ade8024",
       "eb-caution-weak": "#fbbf2424",
-      "eb-critical-weak": "#f8717124"
+      "eb-critical-weak": "#f9808024"
     }
   }
 }

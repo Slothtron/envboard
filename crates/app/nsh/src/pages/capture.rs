@@ -19,6 +19,7 @@ use envboard_protocol::{CaptureRow, Record, RecordBody, RecordRequest, RecordRes
 use nsh_base::{button as base_button, tab as base_tab};
 use nsh_core::prelude::*;
 
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -527,28 +528,50 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         .child(when(
             move || !running(),
             move || {
-                ui::btn_primary_icon("开启抓包", ui::IconKind::Play, move || {
-                    toggle_capture(cap, false)
-                })
+                forms::button_with_icon_sized(
+                    "开启抓包",
+                    ButtonVariant::Primary,
+                    ButtonSize::Compact,
+                    t::on_brand,
+                    false,
+                    false,
+                    ui::IconKind::Play,
+                    move || toggle_capture(cap, false),
+                )
             },
         ))
         .child(when(running, move || {
-            ui::btn_subtle_icon("停止抓包", ui::IconKind::Square, move || {
-                toggle_capture(cap, true)
-            })
+            forms::button_with_icon_sized(
+                "停止抓包",
+                ButtonVariant::Secondary,
+                ButtonSize::Compact,
+                t::ink,
+                false,
+                false,
+                ui::IconKind::Square,
+                move || toggle_capture(cap, true),
+            )
         }))
         .child(ui::spacer(6.0))
-        .child(ui::btn_text_icon(
+        .child(forms::button_with_icon_sized(
             "清空",
+            ButtonVariant::Text,
+            ButtonSize::Compact,
             t::ink_secondary,
+            false,
+            false,
             ui::IconKind::Trash,
             move || ask_clear(cap),
         ))
         .child(ui::spacer(6.0))
         // 导出对齐桌面工具条：只出 HAR（JSONL 是后端能力，页面不摆两个按钮）。
-        .child(ui::btn_text_icon(
+        .child(forms::button_with_icon_sized(
             "导出 HAR",
+            ButtonVariant::Text,
+            ButtonSize::Compact,
             t::brand_ink,
+            false,
+            false,
             ui::IconKind::Download,
             move || actions::export_har(cap.ctx, cap.name.get_untracked()),
         ))
@@ -1173,10 +1196,17 @@ fn detail_head(cap: Cap) -> impl IntoElement {
                         .text_color(t::ink_tertiary),
                 )
                 .child(view().flex_1())
-                .child(ui::btn_text("✕", t::ink_secondary, move || {
-                    cap.selected.set(None);
-                    cap.detail.set(None);
-                })),
+                .child(ui::btn_icon(
+                    ui::IconKind::X,
+                    ButtonVariant::Text,
+                    ButtonSize::Compact,
+                    false,
+                    false,
+                    move || {
+                        cap.selected.set(None);
+                        cap.detail.set(None);
+                    },
+                )),
         )
         .child(
             view().w_full().px(px(16.0)).pb(px(10.0)).child(
@@ -1538,7 +1568,8 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
             ui::readonly_multiline_input(move || {
                 detail_view(cap, |v| v.rendered(request)).unwrap_or_default()
             })
-            .h(px(240.0))
+            .min_h(px(120.0))
+            .max_h(px(360.0))
             .w_full()
             .px(px(10.0))
             .py(px(8.0))

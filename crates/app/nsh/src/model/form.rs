@@ -78,6 +78,24 @@ impl EnvDraft {
         self.original.is_some()
     }
 
+    /// 名称格式的字段级错误（F2）：空值不报（保存时才拦「不能为空」），
+    /// 非空不合 `^[a-z][a-z0-9_-]{0,31}$`（归一化 trim+小写后判，与引擎同规）才报。
+    pub fn name_error(&self) -> Option<String> {
+        let name = self.name.trim().to_ascii_lowercase();
+        if name.is_empty() || valid_prefixed_name(&name) {
+            return None;
+        }
+        Some("名称需以小写字母开头，仅含 a-z、0-9、_、-，不超过 32 字符".to_owned())
+    }
+
+    /// 端口字段级错误：自动分配时不校验（该字段只读）；空值不报。
+    pub fn port_error(&self) -> Option<String> {
+        if self.auto_port || self.listen_port.trim().is_empty() {
+            return None;
+        }
+        parse_port(&self.listen_port).err()
+    }
+
     pub fn is_dirty(&self) -> bool {
         match &self.original {
             None => true,
@@ -224,6 +242,31 @@ impl ProxyDraft {
             clear_auth: false,
             original: Some(view.clone()),
         }
+    }
+
+    /// 名称格式的字段级错误（同 EnvDraft::name_error）。
+    pub fn name_error(&self) -> Option<String> {
+        let name = self.name.trim().to_ascii_lowercase();
+        if name.is_empty() || valid_prefixed_name(&name) {
+            return None;
+        }
+        Some("名称需以小写字母开头，仅含 a-z、0-9、_、-，不超过 32 字符".to_owned())
+    }
+
+    /// 端口字段级错误：空值不报。
+    pub fn port_error(&self) -> Option<String> {
+        if self.port.trim().is_empty() {
+            return None;
+        }
+        parse_port(&self.port).err()
+    }
+
+    /// 鉴权成对错误：用户/密码只填一半且未勾清除（与 to_put 同判据）。
+    pub fn auth_pair_error(&self) -> Option<String> {
+        if self.clear_auth || self.user.is_empty() == self.password.is_empty() {
+            return None;
+        }
+        Some("用户名与密码必须成对填写".to_owned())
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -511,6 +554,18 @@ impl RuleDraft {
         self.text = text.clone();
         self.original_text = text;
     }
+}
+
+/// `^[a-z][a-z0-9_-]{0,31}$` 的手写判据（与引擎 environment.rs 同规，
+/// 输入应先 trim+小写归一化）。
+fn valid_prefixed_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    name.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
 fn parse_port(raw: &str) -> Result<u16, String> {

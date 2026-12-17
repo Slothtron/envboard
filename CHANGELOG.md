@@ -5,6 +5,20 @@ envboard 只发一个桌面产物（`envboard.exe`，由 `nsh package` 打成便
 与根 `Cargo.toml` 的 `[workspace.package]` 一致。格式参考
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## 未发布
+
+- **界面组件微调（借鉴 locus 设计系统的采纳轮，无数据面与契约变化）**：
+  间距统一走 `metrics` 尺度;按钮新增与变体正交的尺寸轴（同排按钮收紧到
+  同一高度）与方形纯图标按钮;对话框正文字段间距统一 8px（删手工
+  `vspacer`);表单校验改为字段级——名称格式、端口范围、鉴权成对三处会
+  在输入框下红字点名并亮红边（`error_text` 此前建好未用）;行内「删除」统一
+  临界色、实例行规则「缺失」走告警墨、关闭/更多/移位类文字字形改真
+  图标、侧栏证书换 Lock 图标（与能力实例 Shield 区分）;抓包详情正文
+  框改按内容高（短 body 不再留空盒）。三处文字色修到 WCAG AA 4.5:1
+  （浅色三级字与 critical、深色 critical），`contrast_gate` 守门随之
+  全量 4.5。golden 基线由十三张增至十五张（新增环境/代理编辑器）并
+  已按新长相重拍复验。
+
 ## 0.5.3 — 2026-12-14（NSH 原生打包、能力实例与界面语义控件）
 
 - **分发形态改为 NSH 原生打包（升级注意）**：Release 资产从 `envboard.exe` +

@@ -19,7 +19,7 @@ pub mod overlays;
 pub mod primitives;
 pub mod tokens;
 
-pub use forms::{ButtonVariant, FormControl, FormField, form_field};
+pub use forms::{ButtonSize, ButtonVariant, FormControl, FormField, form_field, icon_button};
 pub use primitives::{Shape, Tone};
 
 /// 主题的唯一源：中性现代色板（石墨 / 曜），51 键 × 浅/深两套。

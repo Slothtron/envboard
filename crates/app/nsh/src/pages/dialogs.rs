@@ -35,28 +35,25 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
                 move || ctx.theme.get() == ThemeChoice::Light,
                 move || actions::set_theme(ctx, ThemeChoice::Light),
             ))
-            .child(ui::spacer(6.0))
+            .child(ui::spacer(m::SPACE_3))
             .child(ui::choice_live(
                 ThemeChoice::Dark.label(),
                 move || ctx.theme.get() == ThemeChoice::Dark,
                 move || actions::set_theme(ctx, ThemeChoice::Dark),
             ))
-            .child(ui::spacer(6.0))
+            .child(ui::spacer(m::SPACE_3))
             .child(ui::choice_live(
                 ThemeChoice::System.label(),
                 move || ctx.theme.get() == ThemeChoice::System,
                 move || actions::set_theme(ctx, ThemeChoice::System),
             ))
             .into_element(),
-        ui::vspacer(8.0).into_element(),
         text("跟随系统 = 用 Windows 的浅/深设置；三档换的都是同一套令牌，只有色值在换。")
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(t::ink_tertiary)
             .into_element(),
-        ui::vspacer(16.0).into_element(),
         ui::divider().into_element(),
-        ui::vspacer(14.0).into_element(),
         ui::section_label("行为").into_element(),
         view()
             .flex_row()
@@ -66,22 +63,19 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
                 move || ctx.close_to_tray.get(),
                 move || actions::set_close_to_tray(ctx, true),
             ))
-            .child(ui::spacer(6.0))
+            .child(ui::spacer(m::SPACE_3))
             .child(ui::choice_live(
                 "关窗即退",
                 move || !ctx.close_to_tray.get(),
                 move || actions::set_close_to_tray(ctx, false),
             ))
             .into_element(),
-        ui::vspacer(8.0).into_element(),
         text("常驻 = 关窗只藏起窗口，代理与抓包继续跑，点托盘图标唤回；关窗即退 = 回到没有托盘时。")
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
             .text_color(t::ink_tertiary)
             .into_element(),
-        ui::vspacer(16.0).into_element(),
         ui::divider().into_element(),
-        ui::vspacer(14.0).into_element(),
         ui::section_label("关于").into_element(),
         ui::kv("版本", format!("{} · NSH 0.9.0", env!("CARGO_PKG_VERSION")), false)
             .into_element(),
@@ -130,26 +124,26 @@ pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
             .into_element(),
     ];
     if confirm.irreversible {
-        body.push(ui::vspacer(8.0).into_element());
         body.push(
-            text("此操作不可撤销：删掉的环境不会自己回来。")
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::critical)
-                .into_element(),
+            ui::alert(
+                ui::Tone::Critical,
+                "此操作不可撤销",
+                "删掉的环境不会自己回来。",
+            )
+            .into_element(),
         );
     }
 
     let footer: Vec<AnyElement> = if confirm.irreversible {
         vec![
             ui::btn_subtle("取消", cancel).into_element(),
-            ui::spacer(8.0).into_element(),
+            ui::spacer(m::SPACE_4).into_element(),
             ui::btn_destructive(confirm.confirm_label.clone(), go).into_element(),
         ]
     } else {
         vec![
             ui::btn_subtle("取消", cancel).into_element(),
-            ui::spacer(8.0).into_element(),
+            ui::spacer(m::SPACE_4).into_element(),
             ui::btn_primary(confirm.confirm_label.clone(), go).into_element(),
         ]
     };

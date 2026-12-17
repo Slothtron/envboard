@@ -26,7 +26,7 @@ fn hint_bubble(label: impl Into<SharedString> + 'static) -> TooltipElement {
         .shadow_xs()
         .shadow_color(t::shadow_tint())
         .px(px(10.0))
-        .py(px(6.0))
+        .py(px(m::SPACE_3))
 }
 
 /// 给核心元素（文本、视图等）挂一条提示气泡：文案由调用方给，气泡的面、

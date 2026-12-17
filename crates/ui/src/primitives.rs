@@ -15,7 +15,8 @@ use crate::{font as f, metrics as m, tokens as t};
 // 按钮 / 搜索框的唯一实现住在 `forms`；这里再导出一次，页面沿用 `primitives as ui`
 // 的别名即可，不必为一次改名改掉每个页面的 import。再导出不是第二份样式。
 pub use crate::forms::{
-    ButtonVariant, button, button_with_ink, readonly_multiline_input, search_input,
+    ButtonSize, ButtonVariant, button, button_sized, button_with_ink, icon_button,
+    readonly_multiline_input, search_input,
 };
 
 // ---- 语气与形状 ----------------------------------------------------------
@@ -94,7 +95,7 @@ where
         .w(px(width))
         .flex_row()
         .items_center()
-        .pl(px(12.0))
+        .pl(px(m::SPACE_5))
         .child(
             view()
                 .w(px(7.0))
@@ -116,7 +117,7 @@ where
                     }
                 }),
         )
-        .child(view().w(px(8.0)))
+        .child(view().w(px(m::SPACE_4)))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -151,7 +152,7 @@ fn cell_base(
         .w(px(width))
         .flex_row()
         .items_center()
-        .pl(px(12.0))
+        .pl(px(m::SPACE_5))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -165,7 +166,7 @@ pub fn head_cell(label: &'static str, width: f32) -> impl IntoElement {
         .w(px(width))
         .flex_row()
         .items_center()
-        .pl(px(12.0))
+        .pl(px(m::SPACE_5))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -181,7 +182,7 @@ pub fn head_cell_grow(label: &'static str) -> impl IntoElement {
         .flex_1()
         .flex_row()
         .items_center()
-        .pl(px(12.0))
+        .pl(px(m::SPACE_5))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -200,7 +201,7 @@ pub fn cell_grow(label: impl IntoReactive<SharedString> + 'static) -> impl IntoE
         .flex_1()
         .flex_row()
         .items_center()
-        .pl(px(12.0))
+        .pl(px(m::SPACE_5))
         .child(
             text(label)
                 .text_size(px(f::CAPTION))
@@ -220,6 +221,37 @@ pub fn quiet_cell(
     width: f32,
 ) -> impl IntoElement {
     cell_base(label, width, f::FONT_TEXT, t::ink_tertiary)
+}
+
+/// 静默列的条件变色版（§6 P2-5）：`alert` 为真时走该语气的文字色，
+/// 否则三级墨。判据在 model（`Env::rules_missing`），这里只接色，不认识业务。
+pub fn quiet_cell_live<A>(
+    label: impl IntoReactive<SharedString> + 'static,
+    width: f32,
+    alert: A,
+    tone: Tone,
+) -> impl IntoElement
+where
+    A: Fn() -> bool + Copy + 'static,
+{
+    let alert_ink = tone.ink();
+    view()
+        .w(px(width))
+        .flex_row()
+        .items_center()
+        .pl(px(m::SPACE_5))
+        .child(
+            text(label)
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .text_color(move || {
+                    if alert() {
+                        alert_ink()
+                    } else {
+                        t::ink_tertiary()
+                    }
+                }),
+        )
 }
 
 // ---- 行 ------------------------------------------------------------------
@@ -279,7 +311,7 @@ pub fn toned_divider() -> impl IntoElement {
 // 页面沿用 `primitives as ui` 的别名即可；改名不产生第二套按钮组件。
 pub use crate::atoms::{IconKind, icon};
 pub use crate::forms::{
-    destructive_button as btn_destructive, primary_button as btn_primary,
+    destructive_button as btn_destructive, icon_button as btn_icon, primary_button as btn_primary,
     primary_button_busy as btn_primary_busy,
     primary_button_busy_with_icon as btn_primary_busy_icon,
     primary_button_with_icon as btn_primary_icon, secondary_button as btn_subtle,
@@ -360,7 +392,7 @@ where
                 .flex_row()
                 .items_center()
                 .flex_shrink_0()
-                .child(view().w(px(8.0)).flex_shrink_0())
+                .child(view().w(px(m::SPACE_4)).flex_shrink_0())
                 .child(
                     text(move || count().map(|n| n.to_string()).unwrap_or_default())
                         .flex_shrink_0()
@@ -404,13 +436,17 @@ where
 
 /// 侧栏分组标题：不可选，只作视觉分区（文字档同 `section_label`）。
 pub fn nav_group_label(label: &'static str) -> impl IntoElement {
-    view().px(px(12.0)).pb(px(6.0)).pt(px(4.0)).child(
-        text(label)
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .font_weight(f::W_MEDIUM)
-            .text_color(t::ink_tertiary),
-    )
+    view()
+        .px(px(m::SPACE_5))
+        .pb(px(m::SPACE_3))
+        .pt(px(m::SPACE_2))
+        .child(
+            text(label)
+                .text_size(px(f::CAPTION))
+                .font_family(f::FONT_TEXT)
+                .font_weight(f::W_MEDIUM)
+                .text_color(t::ink_tertiary),
+        )
 }
 
 /// 侧栏目的地容器：六个一级目的地同住一个纵向原生 `tabs()`，方向键
@@ -503,7 +539,7 @@ where
                 view()
                     .flex_row()
                     .items_center()
-                    .child(view().w(px(8.0)))
+                    .child(view().w(px(m::SPACE_4)))
                     .child(
                         text(label)
                             .text_size(px(f::BODY))
@@ -559,7 +595,7 @@ where
 // ---- 详情件 --------------------------------------------------------------
 
 pub fn section_label(label: &'static str) -> impl IntoElement {
-    view().pb(px(8.0)).child(
+    view().pb(px(m::SPACE_4)).child(
         text(label)
             .text_size(px(f::CAPTION))
             .font_family(f::FONT_TEXT)
@@ -684,8 +720,8 @@ pub fn alert(
         .w_full()
         .flex_row()
         .items_start()
-        .gap(px(8.0))
-        .p(px(12.0))
+        .gap(px(m::SPACE_4))
+        .p(px(m::SPACE_5))
         // 圆角唯一真值在主题 `cssVars.theme.radius`（B3）。
         .rounded(move || Length::from(nsh_base::theme().radius))
         .border_1()
@@ -702,7 +738,7 @@ pub fn alert(
                         .font_family(f::FONT_TEXT)
                         .text_color(face.ink),
                 )
-                .child(vspacer(4.0))
+                .child(vspacer(m::SPACE_2))
                 .child(
                     text(desc)
                         .text_size(px(f::CAPTION))
@@ -725,8 +761,8 @@ where
 {
     view()
         .w_full()
-        .mx(px(16.0))
-        .my(px(8.0))
+        .mx(px(m::SPACE_6))
+        .my(px(m::SPACE_4))
         .flex_row()
         .rounded(m::radius)
         .border_1()
@@ -739,7 +775,7 @@ where
                 .flex_1()
                 .flex_row()
                 .items_center()
-                .p(px(12.0))
+                .p(px(m::SPACE_5))
                 .child(
                     view()
                         .flex_1()
@@ -750,7 +786,7 @@ where
                                 .font_family(f::FONT_TEXT)
                                 .text_color(t::critical),
                         )
-                        .child(vspacer(2.0))
+                        .child(vspacer(m::SPACE_1))
                         .child(
                             text(detail)
                                 .text_size(px(f::CAPTION))
@@ -833,7 +869,7 @@ where
                             .h(px(m::BAR_H))
                             .w_full()
                             .flex_shrink_0()
-                            .px(px(16.0))
+                            .px(px(m::SPACE_6))
                             .flex_row()
                             .items_center()
                             .border_b_1()
@@ -845,7 +881,7 @@ where
                                     .font_weight(f::W_SEMIBOLD)
                                     .text_color(t::ink),
                             )
-                            .child(spacer(12.0))
+                            .child(spacer(m::SPACE_5))
                             .child(
                                 text(note)
                                     .text_size(px(f::CAPTION))
@@ -857,17 +893,23 @@ where
                         // 正文按内容高度撑开，只在超过上限时滚动。
                         // 不能用 flex_1 + min_h(0)：卡片没有确定高度，flex_1 会分到 0，
                         // 正文整块塌掉（设置框 / 编辑器只剩标题栏和按钮行）。
-                        scroll()
-                            .w_full()
-                            .max_h(px(m::DIALOG_BODY_MAX_H))
-                            .child(view().w_full().p(px(16.0)).flex_col().children(body)),
+                        scroll().w_full().max_h(px(m::DIALOG_BODY_MAX_H)).child(
+                            view()
+                                .w_full()
+                                .p(px(m::SPACE_6))
+                                .flex_col()
+                                // 字段块间距唯一来源（F1）：编辑器 body 不再靠行盒余量
+                                // 隔开，设置/确认框的手工 vspacer 已删。
+                                .gap(px(m::SPACE_4))
+                                .children(body),
+                        ),
                     )
                     .child(
                         view()
                             .h(px(m::BAR_H))
                             .w_full()
                             .flex_shrink_0()
-                            .px(px(16.0))
+                            .px(px(m::SPACE_6))
                             .flex_row()
                             .items_center()
                             .justify_end()

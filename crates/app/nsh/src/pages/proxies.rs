@@ -6,7 +6,7 @@
 
 use nsh_core::prelude::*;
 
-use envboard_ui::forms::{self, ButtonVariant};
+use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
 use envboard_ui::primitives as ui;
 use envboard_ui::{font as f, metrics as m, tokens as t};
 
@@ -46,9 +46,10 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
         ))
         .child(ui::spacer(12.0))
         .child(view().flex_1())
-        .child(forms::button_with_icon(
+        .child(forms::button_with_icon_sized(
             "新建代理",
             ButtonVariant::Primary,
+            ButtonSize::Compact,
             t::on_brand,
             move || ctx.proxy_editor.get().is_some_and(|editor| editor.busy),
             false,
@@ -56,9 +57,13 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
             move || actions::new_proxy(ctx),
         ))
         .child(ui::spacer(8.0))
-        .child(forms::text_button_with_icon(
+        .child(forms::button_with_icon_sized(
             "刷新",
+            ButtonVariant::Text,
+            ButtonSize::Compact,
             t::ink_secondary,
+            false,
+            false,
             ui::IconKind::Refresh,
             move || actions::refresh_proxies(ctx),
         ))
@@ -185,9 +190,10 @@ fn proxy_row(ctx: Ctx, item: crate::model::catalog::ProxyItem) -> impl IntoEleme
                     move || false,
                     move || actions::open_proxy(ctx, edit_name.clone()),
                 ))
-                .child(forms::button(
+                .child(forms::button_with_ink(
                     "删除",
                     ButtonVariant::Text,
+                    t::critical,
                     move || false,
                     move || actions::ask_delete_proxy(ctx, &delete_item),
                 )),
@@ -212,9 +218,10 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
             } else {
                 "用户名与密码必须同时填写；留空即不启用鉴权。"
             };
-            let mut body: Vec<AnyElement> = vec![
-                forms::form_field(
-                    "代理名称",
+            // 字段级错误（F2）：判据在 ProxyDraft 的 *_error 方法，这里只接线。
+            let mut name_field = forms::form_field(
+                "代理名称",
+                forms::invalid(
                     forms::text_input(
                         move || {
                             ctx.proxy_editor
@@ -232,9 +239,104 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
                         "小写字母开头，限 a-z 0-9 _ -",
                     )
                     .readonly(editing || busy),
-                )
-                .description("编辑态名称只读；新建后不可改名")
-                .into_element(),
+                    move || {
+                        ctx.proxy_editor
+                            .get()
+                            .is_some_and(|editor| editor.draft.name_error().is_some())
+                    },
+                ),
+            );
+            name_field = match editor.draft.name_error() {
+                Some(msg) => name_field.error(msg),
+                None => name_field.description("编辑态名称只读；新建后不可改名"),
+            };
+            let mut port_field = forms::form_field(
+                "端口",
+                forms::invalid(
+                    forms::text_input(
+                        move || {
+                            ctx.proxy_editor
+                                .get()
+                                .map(|editor| editor.draft.port)
+                                .unwrap_or_default()
+                        },
+                        move |next: &str| {
+                            ctx.proxy_editor.update(|slot| {
+                                if let Some(editor) = slot {
+                                    editor.draft.port = next.to_owned();
+                                }
+                            });
+                        },
+                        "1..=65535",
+                    )
+                    .readonly(busy),
+                    move || {
+                        ctx.proxy_editor
+                            .get()
+                            .is_some_and(|editor| editor.draft.port_error().is_some())
+                    },
+                ),
+            );
+            if let Some(msg) = editor.draft.port_error() {
+                port_field = port_field.error(msg);
+            }
+            let auth_invalid = move || {
+                ctx.proxy_editor
+                    .get()
+                    .is_some_and(|editor| editor.draft.auth_pair_error().is_some())
+            };
+            let user_field = forms::form_field(
+                "用户名",
+                forms::invalid(
+                    forms::text_input(
+                        move || {
+                            ctx.proxy_editor
+                                .get()
+                                .map(|editor| editor.draft.user)
+                                .unwrap_or_default()
+                        },
+                        move |next: &str| {
+                            ctx.proxy_editor.update(|slot| {
+                                if let Some(editor) = slot {
+                                    editor.draft.user = next.to_owned();
+                                }
+                            });
+                        },
+                        "不预填；留空表示不启用",
+                    )
+                    .readonly(busy),
+                    auth_invalid,
+                ),
+            );
+            let mut password_field = forms::form_field(
+                "密码",
+                forms::invalid(
+                    forms::masked_input(
+                        move || {
+                            ctx.proxy_editor
+                                .get()
+                                .map(|editor| editor.draft.password)
+                                .unwrap_or_default()
+                        },
+                        move |next: &str| {
+                            ctx.proxy_editor.update(|slot| {
+                                if let Some(editor) = slot {
+                                    editor.draft.password = next.to_owned();
+                                }
+                            });
+                        },
+                        "不预填；留空表示不启用",
+                    )
+                    .readonly(busy),
+                    auth_invalid,
+                ),
+            );
+            password_field = match editor.draft.auth_pair_error() {
+                Some(msg) => password_field.error(msg),
+                None => password_field.description(credential_hint),
+            };
+            let mut body: Vec<AnyElement> = vec![
+                name_field.into_element(),
                 forms::form_field(
                     "主机",
                     forms::text_input(
@@ -256,70 +358,9 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
                     .readonly(busy),
                 )
                 .into_element(),
-                forms::form_field(
-                    "端口",
-                    forms::text_input(
-                        move || {
-                            ctx.proxy_editor
-                                .get()
-                                .map(|editor| editor.draft.port)
-                                .unwrap_or_default()
-                        },
-                        move |next: &str| {
-                            ctx.proxy_editor.update(|slot| {
-                                if let Some(editor) = slot {
-                                    editor.draft.port = next.to_owned();
-                                }
-                            });
-                        },
-                        "1..=65535",
-                    )
-                    .readonly(busy),
-                )
-                .into_element(),
-                forms::form_field(
-                    "用户名",
-                    forms::text_input(
-                        move || {
-                            ctx.proxy_editor
-                                .get()
-                                .map(|editor| editor.draft.user)
-                                .unwrap_or_default()
-                        },
-                        move |next: &str| {
-                            ctx.proxy_editor.update(|slot| {
-                                if let Some(editor) = slot {
-                                    editor.draft.user = next.to_owned();
-                                }
-                            });
-                        },
-                        "不预填；留空表示不启用",
-                    )
-                    .readonly(busy),
-                )
-                .into_element(),
-                forms::form_field(
-                    "密码",
-                    forms::masked_input(
-                        move || {
-                            ctx.proxy_editor
-                                .get()
-                                .map(|editor| editor.draft.password)
-                                .unwrap_or_default()
-                        },
-                        move |next: &str| {
-                            ctx.proxy_editor.update(|slot| {
-                                if let Some(editor) = slot {
-                                    editor.draft.password = next.to_owned();
-                                }
-                            });
-                        },
-                        "不预填；留空表示不启用",
-                    )
-                    .readonly(busy),
-                )
-                .description(credential_hint)
-                .into_element(),
+                port_field.into_element(),
+                user_field.into_element(),
+                password_field.into_element(),
             ];
             if has_auth {
                 body.push(
