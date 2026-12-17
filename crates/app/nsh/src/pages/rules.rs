@@ -1,24 +1,24 @@
-use nsh_core::prelude::*;
+//! 规则页：搜索 + 表格 + 导入/编辑/查看模态。
+//!
+//! 表格走 nsh-longbridge 的 `table`：行由应用按数据现建（行数只有几十条），
+//! 观感（行高、描边、表头底色、字阶）全部来自库的令牌。
 
-use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
-use envboard_ui::primitives as ui;
-use envboard_ui::{font as f, metrics as m, tokens as t};
+use nsh_core::prelude::*;
+use nsh_longbridge::{
+    ButtonVariant, FieldErrors, IconName, Size, button, field, field_description, field_error,
+    field_label, input, separator, table, table_body, table_cell, table_head, table_header,
+    table_row, textarea,
+};
 
 use crate::actions::{self, Ctx};
 use crate::model::catalog::{RulesState, filtered_rules};
 
-const COL_RULE_NAME: f32 = 240.0;
-const COL_RULE_ACTION: f32 = 176.0;
-
 pub fn rules_page(ctx: Ctx) -> impl IntoElement {
     let search = signal(String::new());
-    // 样本数据由 shell 的 harness 播种点一次写入；这里只读信号。
     if matches!(ctx.rules.get_untracked(), RulesState::Idle) {
         actions::refresh_rules(ctx);
     }
 
-    // 一级目的地：常规卡片骨架（不再嵌在环境页窗格里）。
-    // 编辑器模态由 shell 的 modal_host 挂载。
     super::frame::page_frame(
         vec![rules_toolbar(ctx, search).into_element()],
         vec![rules_body(ctx, search).into_element()],
@@ -26,42 +26,39 @@ pub fn rules_page(ctx: Ctx) -> impl IntoElement {
 }
 
 fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
-    view()
-        .h(px(m::BAR_H))
-        .w_full()
-        .px(px(16.0))
-        .flex_row()
-        .items_center()
-        .child(ui::search_input("搜索规则集或引用环境", search))
-        .child(ui::spacer(12.0))
-        .child(view().flex_1())
-        .child(forms::button_with_icon_sized(
-            "导入规则集",
-            ButtonVariant::Primary,
-            ButtonSize::Compact,
-            t::on_brand,
-            move || ctx.rule_editor.get().is_some_and(|editor| editor.busy),
-            false,
-            ui::IconKind::Plus,
-            move || actions::import_rule(ctx),
-        ))
-        .child(ui::spacer(8.0))
-        .child(forms::button_with_icon_sized(
-            "刷新",
-            ButtonVariant::Text,
-            ButtonSize::Compact,
-            t::ink_secondary,
-            false,
-            false,
-            ui::IconKind::Refresh,
-            move || actions::refresh_rules(ctx),
-        ))
+    use nsh_longbridge::Input;
+    let field_ref = component_ref::<Input>();
+    envboard_ui::chrome::toolbar(vec![
+        input()
+            .component_ref(&field_ref)
+            .value(move || Some(search.get().into()))
+            .on_change(move |value: &String| search.set(value.clone()))
+            .placeholder("搜索规则集或引用环境")
+            .app_class(Some("w-[300px]".into()))
+            .into_element(),
+        view().flex_1().into_element(),
+        button()
+            .variant(ButtonVariant::Default)
+            .icon(IconName::Plus)
+            .loading(move || ctx.rule_editor.get().is_some_and(|editor| editor.busy))
+            .on_press(move |_: &_| actions::import_rule(ctx))
+            .child("导入规则集")
+            .into_element(),
+        button()
+            .variant(ButtonVariant::Ghost)
+            .icon(IconName::LoaderCircle)
+            .on_press(move |_: &_| actions::refresh_rules(ctx))
+            .child("刷新")
+            .into_element(),
+    ])
 }
 
 fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
     match ctx.rules.get() {
-        RulesState::Idle | RulesState::Loading => ui::centered_message("正在读取规则库…"),
-        RulesState::Failed(error) => ui::centered_message(format!(
+        RulesState::Idle | RulesState::Loading => {
+            envboard_ui::chrome::centered_message("正在读取规则库…")
+        }
+        RulesState::Failed(error) => envboard_ui::chrome::centered_message(format!(
             "规则库读取失败：{} · {}",
             error.code.as_str(),
             error.message
@@ -74,42 +71,41 @@ fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                 } else {
                     "没有匹配的规则集，换个关键词试试。"
                 };
-                return ui::empty_state(hint);
+                return envboard_ui::chrome::empty_state(hint);
             }
             view()
-                .flex_col()
                 .w_full()
-                .h_full()
-                .children(
-                    std::iter::once(rules_head().into_element())
-                        .chain(
-                            items
-                                .into_iter()
-                                .map(|item| rule_row(ctx, item).into_element()),
+                .p(px(16.0))
+                .child(
+                    table()
+                        .child(
+                            table_header().child(
+                                table_row()
+                                    .child(
+                                        table_head()
+                                            .app_class(Some("w-[240px]".into()))
+                                            .child("规则集"),
+                                    )
+                                    .child(table_head().child("引用环境"))
+                                    .child(
+                                        table_head()
+                                            .app_class(Some("w-[176px]".into()))
+                                            .child("操作"),
+                                    ),
+                            ),
                         )
-                        .collect::<Vec<_>>(),
+                        .child(
+                            table_body().children(
+                                items
+                                    .into_iter()
+                                    .map(|item| rule_row(ctx, item).into_element())
+                                    .collect::<Vec<_>>(),
+                            ),
+                        ),
                 )
                 .into_element()
         }
     }
-}
-
-/// 与环境页、抓包页同一套表头皮（`HEAD_H` + `page` 底 + 发丝线）；
-/// 此前本页无列头，行内动作的语义要靠猜。
-fn rules_head() -> impl IntoElement {
-    view()
-        .h(px(m::HEAD_H))
-        .w_full()
-        .flex_row()
-        .items_center()
-        .bg(t::page)
-        .border_b_1()
-        .border_color(t::divider)
-        .px(px(16.0))
-        .gap(px(12.0))
-        .child(ui::head_cell("规则集", COL_RULE_NAME))
-        .child(ui::head_cell_grow("引用环境"))
-        .child(ui::head_cell("操作", COL_RULE_ACTION))
 }
 
 fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement {
@@ -122,54 +118,39 @@ fn rule_row(ctx: Ctx, item: crate::model::catalog::RuleItem) -> impl IntoElement
     } else {
         format!("被引用：{}", item.references.join("、"))
     };
-    view()
-        .w_full()
-        .min_h(px(m::ROW_H))
-        .flex_row()
-        .items_center()
-        .gap(px(12.0))
-        .px(px(16.0))
-        .border_b_1()
-        .border_color(t::divider)
-        .child(ui::mono_cell(name.clone(), COL_RULE_NAME))
+    table_row()
+        .child(table_cell().child(envboard_ui::chrome::mono_cell(name)))
+        .child(table_cell().child(envboard_ui::chrome::muted_cell(used)))
         .child(
-            view()
-                .flex_1()
-                .flex_row()
-                .items_center()
-                .pl(px(12.0))
-                .child(
-                    text(used)
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_TEXT)
-                        .text_color(t::ink_tertiary),
-                ),
-        )
-        .child(
-            view()
-                .w(px(COL_RULE_ACTION))
-                .flex_row()
-                .items_center()
-                .pl(px(6.0))
-                .child(forms::button(
-                    "查看",
-                    ButtonVariant::Text,
-                    move || false,
-                    move || actions::open_rule(ctx, view_name.clone(), false),
-                ))
-                .child(forms::button(
-                    "编辑",
-                    ButtonVariant::Text,
-                    move || false,
-                    move || actions::open_rule(ctx, edit_name.clone(), true),
-                ))
-                .child(forms::button_with_ink(
-                    "删除",
-                    ButtonVariant::Text,
-                    t::critical,
-                    move || false,
-                    move || actions::ask_delete_rule(ctx, &delete_item),
-                )),
+            table_cell().child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        button()
+                            .variant(ButtonVariant::Ghost)
+                            .size(Size::Sm)
+                            .on_press(move |_: &_| {
+                                actions::open_rule(ctx, view_name.clone(), false)
+                            })
+                            .child("查看"),
+                    )
+                    .child(
+                        button()
+                            .variant(ButtonVariant::Ghost)
+                            .size(Size::Sm)
+                            .on_press(move |_: &_| actions::open_rule(ctx, edit_name.clone(), true))
+                            .child("编辑"),
+                    )
+                    .child(
+                        button()
+                            .variant(ButtonVariant::Ghost)
+                            .size(Size::Sm)
+                            .on_press(move |_: &_| actions::ask_delete_rule(ctx, &delete_item))
+                            .child("删除"),
+                    ),
+            ),
         )
 }
 
@@ -187,78 +168,121 @@ pub fn rule_editor(ctx: Ctx) -> AnyElement {
             };
             let view_only = editor.draft.view_only;
             let busy = editor.busy;
-            let body = vec![
-                forms::form_field(
-                    "规则集名称",
-                    forms::text_input(
-                        move || {
-                            ctx.rule_editor
-                                .get()
-                                .map(|e| e.draft.name)
-                                .unwrap_or_default()
-                        },
-                        move |next: &str| {
-                            ctx.rule_editor.update(|slot| {
-                                if let Some(editor) = slot {
-                                    editor.draft.name = next.to_owned();
-                                }
-                            });
-                        },
-                        "小写字母开头，限 a-z 0-9 _ -",
-                    )
-                    .readonly(editor.draft.editing || view_only),
+            let editing = editor.draft.editing;
+            let name_error = move || {
+                ctx.rule_editor.with(|slot| {
+                    slot.as_ref()
+                        .map(|e| {
+                            e.draft.name.is_empty()
+                                || !e.draft.name.starts_with(|c: char| c.is_ascii_lowercase())
+                        })
+                        .unwrap_or(false)
+                })
+            };
+
+            nsh_longbridge::dialog()
+                .open(move || Some(ctx.rule_editor.get().is_some()))
+                .on_open_change(move |event: &nsh_longbridge::DialogEvent| {
+                    if let nsh_longbridge::DialogEvent::OpenChange(open, _) = event
+                        && !open
+                    {
+                        actions::close_rule(ctx);
+                    }
+                })
+                .child(
+                    nsh_longbridge::dialog_content()
+                        .app_class(Some("w-[720px]".into()))
+                        .child(
+                            nsh_longbridge::dialog_header()
+                                .child(nsh_longbridge::dialog_title().child(title))
+                                .child(
+                                    nsh_longbridge::dialog_description()
+                                        .child("hosts 风格规则；保存即热应用到绑定环境"),
+                                ),
+                        )
+                        .child(
+                            field()
+                                .invalid(name_error)
+                                .child(field_label().child("规则集名称"))
+                                .child(
+                                    input()
+                                        .value(move || {
+                                            Some(
+                                                ctx.rule_editor
+                                                    .get()
+                                                    .map(|e| e.draft.name)
+                                                    .unwrap_or_default()
+                                                    .into(),
+                                            )
+                                        })
+                                        .on_change(move |next: &String| {
+                                            ctx.rule_editor.update(|slot| {
+                                                if let Some(editor) = slot {
+                                                    editor.draft.name = next.clone();
+                                                }
+                                            });
+                                        })
+                                        .placeholder("小写字母开头，限 a-z 0-9 _ -")
+                                        .readonly(editing || view_only)
+                                        .accessibility_label("规则集名称"),
+                                )
+                                .child(field_description().child("同名导入即覆盖；编辑态名称只读"))
+                                .child(field_error().errors(move || {
+                                    FieldErrors::from_iter(
+                                        name_error()
+                                            .then_some("名称须小写字母开头，限 a-z 0-9 _ -"),
+                                    )
+                                })),
+                        )
+                        .child(
+                            field()
+                                .child(field_label().child("规则正文"))
+                                .child(
+                                    textarea()
+                                        .value(move || {
+                                            Some(
+                                                ctx.rule_editor
+                                                    .get()
+                                                    .map(|e| e.draft.text)
+                                                    .unwrap_or_default()
+                                                    .into(),
+                                            )
+                                        })
+                                        .on_change(move |next: &String| {
+                                            ctx.rule_editor.update(|slot| {
+                                                if let Some(editor) = slot {
+                                                    editor.draft.text = next.clone();
+                                                }
+                                            });
+                                        })
+                                        .placeholder("每行一条：IP 域名 [域名…]")
+                                        .readonly(view_only)
+                                        .accessibility_label("规则正文"),
+                                )
+                                .child(
+                                    field_description()
+                                        .child("空行与 # 注释不计入条数；非法行会被跳过"),
+                                ),
+                        )
+                        .child(separator())
+                        .child(
+                            nsh_longbridge::dialog_footer()
+                                .child(
+                                    button()
+                                        .variant(ButtonVariant::Secondary)
+                                        .loading(busy)
+                                        .on_press(move |_: &_| actions::close_rule(ctx))
+                                        .child("关闭"),
+                                )
+                                .child(
+                                    button()
+                                        .variant(ButtonVariant::Default)
+                                        .disabled(busy || view_only)
+                                        .on_press(move |_: &_| actions::save_rule(ctx))
+                                        .child("保存"),
+                                ),
+                        ),
                 )
-                .description("同名导入即覆盖；编辑态名称只读")
-                .into_element(),
-                forms::form_field(
-                    "规则正文",
-                    forms::multiline_input(
-                        move || {
-                            ctx.rule_editor
-                                .get()
-                                .map(|e| e.draft.text)
-                                .unwrap_or_default()
-                        },
-                        move |next: &str| {
-                            ctx.rule_editor.update(|slot| {
-                                if let Some(editor) = slot {
-                                    editor.draft.text = next.to_owned();
-                                }
-                            });
-                        },
-                        "每行一条：IP 域名 [域名…]",
-                    )
-                    .readonly(view_only),
-                )
-                .description("空行与 # 注释不计入条数；非法行会被跳过")
-                .into_element(),
-            ];
-            let footer = vec![
-                forms::button(
-                    "关闭",
-                    ButtonVariant::Secondary,
-                    move || busy,
-                    move || actions::close_rule(ctx),
-                )
-                .into_element(),
-                forms::button(
-                    "保存",
-                    ButtonVariant::Primary,
-                    move || busy || view_only,
-                    move || actions::save_rule(ctx),
-                )
-                .into_element(),
-            ];
-            let shell = ui::dialog_shell(
-                m::DIALOG_W_MD,
-                title.clone(),
-                "hosts 风格规则；保存即热应用到绑定环境",
-            );
-            nsh_base::dialog()
-                .label(title)
-                .animation(ModalAnimation::Fade)
-                .on_cancel(move || actions::close_rule(ctx))
-                .child(shell(body, footer).into_element())
         },
     )
     .into_element()

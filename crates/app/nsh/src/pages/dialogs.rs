@@ -1,7 +1,15 @@
-use nsh_core::prelude::*;
+//! 设置与删除确认两个模态。
+//!
+//! 壳与内容全部交给 nsh-longbridge：`dialog()` + `dialog_content()` 负责遮罩、
+//! 焦点隔离、Esc 与关闭路径，本文件只摆内容。
 
-use envboard_ui::primitives as ui;
-use envboard_ui::{font as f, metrics as m, tokens as t};
+use nsh_core::prelude::*;
+use nsh_longbridge::{
+    AlertVariant, ButtonVariant, alert, alert_description, alert_title, button,
+    description_details, description_item, description_list, description_term, dialog,
+    dialog_content, dialog_description, dialog_footer, dialog_header, dialog_title, field,
+    field_description, field_label, separator, toggle_group, toggle_group_item,
+};
 
 use crate::actions::{self, Ctx};
 use crate::prefs::ThemeChoice;
@@ -10,148 +18,194 @@ use crate::service;
 use super::certificate::dash;
 
 // ---- 设置框（模态）-------------------------------------------------------
-//
-// 模态与抽屉的分界只有一条：抽屉是浮层（无遮罩、点外不关），模态是平台级
-// 对话框（焦点隔离、Esc 关、遮罩由设计系统画）。平台那层没有长相，所以这里
-// 只负责**内容**，壳在 `ui::dialog_shell`。
 
-/// 设置：**只放用户真会改的东西**——外观三档、关窗行为、关于。
-/// 主题与关窗行为一改就落盘（`ui.json`），与桌面形态共用同一份偏好文件，换框架不换偏好。
+/// 设置：只放用户真会改的东西——外观三档、关窗行为、关于。
+/// 一改就落盘（`ui.json`），与桌面形态共用同一份偏好文件。
 pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
-    let shell = ui::dialog_shell(m::DIALOG_W_LG, "设置", "改动立即生效");
     let close = move || ctx.settings.set(false);
     let core = service::core_version()
         .map(|(name, version)| format!("{name} {version}"))
         .unwrap_or_else(dash);
 
-    let body: Vec<AnyElement> =
-        vec![
-        ui::section_label("外观").into_element(),
-        view()
-            .flex_row()
-            .items_center()
-            .child(ui::choice_live(
-                ThemeChoice::Light.label(),
-                move || ctx.theme.get() == ThemeChoice::Light,
-                move || actions::set_theme(ctx, ThemeChoice::Light),
-            ))
-            .child(ui::spacer(m::SPACE_3))
-            .child(ui::choice_live(
-                ThemeChoice::Dark.label(),
-                move || ctx.theme.get() == ThemeChoice::Dark,
-                move || actions::set_theme(ctx, ThemeChoice::Dark),
-            ))
-            .child(ui::spacer(m::SPACE_3))
-            .child(ui::choice_live(
-                ThemeChoice::System.label(),
-                move || ctx.theme.get() == ThemeChoice::System,
-                move || actions::set_theme(ctx, ThemeChoice::System),
-            ))
-            .into_element(),
-        text("跟随系统 = 用 Windows 的浅/深设置；三档换的都是同一套令牌，只有色值在换。")
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .text_color(t::ink_tertiary)
-            .into_element(),
-        ui::divider().into_element(),
-        ui::section_label("行为").into_element(),
-        view()
-            .flex_row()
-            .items_center()
-            .child(ui::choice_live(
-                "常驻托盘",
-                move || ctx.close_to_tray.get(),
-                move || actions::set_close_to_tray(ctx, true),
-            ))
-            .child(ui::spacer(m::SPACE_3))
-            .child(ui::choice_live(
-                "关窗即退",
-                move || !ctx.close_to_tray.get(),
-                move || actions::set_close_to_tray(ctx, false),
-            ))
-            .into_element(),
-        text("常驻 = 关窗只藏起窗口，代理与抓包继续跑，点托盘图标唤回；关窗即退 = 回到没有托盘时。")
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .text_color(t::ink_tertiary)
-            .into_element(),
-        ui::divider().into_element(),
-        ui::section_label("关于").into_element(),
-        ui::kv("版本", format!("{} · NSH 0.9.0", env!("CARGO_PKG_VERSION")), false)
-            .into_element(),
-        ui::kv("内核", core, false).into_element(),
-        ui::kv(
-            "CA 目录",
-            service::ca_dir()
-                .map(|dir| dir.display().to_string())
-                .unwrap_or_else(dash),
-            true,
+    dialog()
+        .open(move || Some(ctx.settings.get()))
+        .on_open_change(move |event: &nsh_longbridge::DialogEvent| {
+            if let nsh_longbridge::DialogEvent::OpenChange(open, _) = event
+                && !open
+            {
+                close();
+            }
+        })
+        .child(
+            dialog_content()
+                .app_class(Some("w-[480px]".into()))
+                .child(
+                    dialog_header()
+                        .child(dialog_title().child("设置"))
+                        .child(dialog_description().child("改动立即生效")),
+                )
+                .child(
+                    field()
+                        .child(field_label().child("外观"))
+                        .child(
+                            toggle_group()
+                                .value(move || Some(vec![ctx.theme.get().label().into()]))
+                                .on_change(move |values: &Vec<SharedString>| {
+                                    let Some(first) = values.first() else {
+                                        return;
+                                    };
+                                    let choice = match first.as_str() {
+                                        "深色" => ThemeChoice::Dark,
+                                        "跟随系统" => ThemeChoice::System,
+                                        _ => ThemeChoice::Light,
+                                    };
+                                    actions::set_theme(ctx, choice);
+                                })
+                                .child(
+                                    toggle_group_item()
+                                        .value(ThemeChoice::Light.label())
+                                        .child(ThemeChoice::Light.label()),
+                                )
+                                .child(
+                                    toggle_group_item()
+                                        .value(ThemeChoice::Dark.label())
+                                        .child(ThemeChoice::Dark.label()),
+                                )
+                                .child(
+                                    toggle_group_item()
+                                        .value(ThemeChoice::System.label())
+                                        .child(ThemeChoice::System.label()),
+                                ),
+                        )
+                        .child(field_description().child("跟随系统 = 用 Windows 的浅/深设置。")),
+                )
+                .child(
+                    field()
+                        .child(field_label().child("关窗行为"))
+                        .child(
+                            toggle_group()
+                                .value(move || {
+                                    Some(vec![if ctx.close_to_tray.get() {
+                                        "常驻托盘".into()
+                                    } else {
+                                        "关窗即退".into()
+                                    }])
+                                })
+                                .on_change(move |values: &Vec<SharedString>| {
+                                    let Some(first) = values.first() else {
+                                        return;
+                                    };
+                                    actions::set_close_to_tray(ctx, first.as_str() == "常驻托盘");
+                                })
+                                .child(toggle_group_item().value("常驻托盘").child("常驻托盘"))
+                                .child(toggle_group_item().value("关窗即退").child("关窗即退")),
+                        )
+                        .child(field_description().child(
+                            "常驻 = 关窗只藏起窗口，代理与抓包继续跑；关窗即退 = 直接退出。",
+                        )),
+                )
+                .child(separator())
+                .child(
+                    description_list()
+                        .child(
+                            description_item()
+                                .child(description_term().child("版本"))
+                                .child(
+                                    description_details().child(format!(
+                                        "{} · NSH 0.10.0",
+                                        env!("CARGO_PKG_VERSION")
+                                    )),
+                                ),
+                        )
+                        .child(
+                            description_item()
+                                .child(description_term().child("内核"))
+                                .child(description_details().child(core)),
+                        )
+                        .child(
+                            description_item()
+                                .child(description_term().child("CA 目录"))
+                                .child(
+                                    description_details().child(
+                                        service::ca_dir()
+                                            .map(|dir| dir.display().to_string())
+                                            .unwrap_or_else(dash),
+                                    ),
+                                ),
+                        ),
+                )
+                .child(
+                    dialog_footer().child(
+                        button()
+                            .variant(ButtonVariant::Default)
+                            .on_press(move |_: &_| close())
+                            .child("完成"),
+                    ),
+                ),
         )
-        .into_element(),
-        ui::kv("界面偏好", "状态目录\\ui.json（与桌面形态共用）".to_owned(), false).into_element(),
-    ];
-
-    let footer: Vec<AnyElement> = vec![ui::btn_primary("完成", close).into_element()];
-
-    nsh_base::dialog()
-        .label("设置")
-        // 进场淡入（`Fade`）：桌面对话框不该像手机 sheet 那样从底下滑上来，
-        // 故不用默认的 `Slide`；golden 拍摄有 settle 等待，入基线的是结束帧。
-        .animation(ModalAnimation::Fade)
-        .on_cancel(close)
-        .child(shell(body, footer))
 }
 
 // ---- 确认框（模态）-------------------------------------------------------
 
-/// 确认框：**只有删除环境走这里**（不可逆）。
-///
-/// 可逆动作（卸载证书）也有确认，但确认键不是胭脂、也不印“不可撤销”——
-/// 胭脂的面积全仓只留给那一次真正的删除（设计语言 §3）。
+/// 确认框：只有删除环境走这里（不可逆）。
+/// 可逆动作的确认用默认按钮，不印"不可撤销"。
 pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
     let Some(confirm) = ctx.confirm.get() else {
         return view().into_element();
     };
-    let shell = ui::dialog_shell(m::DIALOG_W, confirm.title.clone(), confirm.note.clone());
     let cancel = move || actions::cancel_confirm(ctx);
     let go = move || actions::run_confirm(ctx);
+    let irreversible = confirm.irreversible;
 
-    let mut body: Vec<AnyElement> = vec![
-        text(confirm.body.clone())
-            .text_size(px(f::BODY))
-            .font_family(f::FONT_TEXT)
-            .text_color(t::ink_secondary)
-            .into_element(),
-    ];
-    if confirm.irreversible {
-        body.push(
-            ui::alert(
-                ui::Tone::Critical,
-                "此操作不可撤销",
-                "删掉的环境不会自己回来。",
-            )
-            .into_element(),
-        );
-    }
+    let content = dialog_content()
+        .app_class(Some("w-[420px]".into()))
+        .child(
+            dialog_header()
+                .child(dialog_title().child(confirm.title.clone()))
+                .child(dialog_description().child(confirm.note.clone())),
+        )
+        .child(envboard_ui::chrome::body_text(confirm.body.clone()));
 
-    let footer: Vec<AnyElement> = if confirm.irreversible {
-        vec![
-            ui::btn_subtle("取消", cancel).into_element(),
-            ui::spacer(m::SPACE_4).into_element(),
-            ui::btn_destructive(confirm.confirm_label.clone(), go).into_element(),
-        ]
+    let content = if irreversible {
+        content.child(
+            alert()
+                .variant(AlertVariant::Destructive)
+                .child(alert_title().child("此操作不可撤销"))
+                .child(alert_description().child("删掉的环境不会自己回来。")),
+        )
     } else {
-        vec![
-            ui::btn_subtle("取消", cancel).into_element(),
-            ui::spacer(m::SPACE_4).into_element(),
-            ui::btn_primary(confirm.confirm_label.clone(), go).into_element(),
-        ]
+        content
     };
 
-    nsh_base::dialog()
-        .label(confirm.title.clone())
-        .animation(ModalAnimation::Fade)
-        .on_cancel(cancel)
-        .child(shell(body, footer))
+    dialog()
+        .open(move || Some(ctx.confirm.get().is_some()))
+        .on_open_change(move |event: &nsh_longbridge::DialogEvent| {
+            if let nsh_longbridge::DialogEvent::OpenChange(open, _) = event
+                && !open
+            {
+                cancel();
+            }
+        })
+        .child(
+            content.child(
+                dialog_footer()
+                    .child(
+                        button()
+                            .variant(ButtonVariant::Secondary)
+                            .on_press(move |_: &_| cancel())
+                            .child("取消"),
+                    )
+                    .child(
+                        button()
+                            .variant(if irreversible {
+                                ButtonVariant::Destructive
+                            } else {
+                                ButtonVariant::Default
+                            })
+                            .on_press(move |_: &_| go())
+                            .child(confirm.confirm_label.clone()),
+                    ),
+            ),
+        )
         .into_element()
 }

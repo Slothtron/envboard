@@ -707,6 +707,7 @@ dependencies = [
  "log",
  "nsh-base",
  "nsh-core",
+ "nsh-longbridge",
  "nsh-platform-windows",
  "png 0.17.16",
  "serde_json",
@@ -728,6 +729,7 @@ version = "0.5.3"
 dependencies = [
  "nsh-base",
  "nsh-core",
+ "nsh-longbridge",
  "serde_json",
 ]
 
@@ -1689,6 +1691,18 @@ dependencies = [
  "serde_json",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nsh-longbridge"
+version = "0.1.0"
+source = "git+https://github.com/longbridge/nsh-longbridge?rev=4b5e446fa9901750c9c475d2860ede3a1d526951#4b5e446fa9901750c9c475d2860ede3a1d526951"
+dependencies = [
+ "chrono",
+ "log",
+ "nsh-base",
+ "nsh-core",
+ "serde_json",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@
 //! 谓词是毫秒级；放到引擎里做会拉长缓冲锁的持有时间，拖慢写入。
 
 use envboard_protocol::CaptureRow;
-use envboard_ui::primitives::Tone;
+use nsh_longbridge::BadgeVariant;
 
 // ---- 状态分段 --------------------------------------------------------------
 
@@ -322,14 +322,14 @@ pub fn status_text(row: &CaptureRow) -> String {
 
 /// 状态列的语气：5xx/错误实红、4xx 警示、其余（2xx/3xx）正文墨。
 /// 3xx 不弱化成三级墨——列表里它和 2xx 同样要能扫出来。
-pub fn status_tone(row: &CaptureRow) -> Tone {
+pub fn status_tone(row: &CaptureRow) -> BadgeVariant {
     if row.error {
-        return Tone::Critical;
+        return BadgeVariant::Destructive;
     }
     match row.status {
-        Some(status) if status >= 500 => Tone::Critical,
-        Some(status) if status >= 400 => Tone::Caution,
-        _ => Tone::Neutral,
+        Some(status) if status >= 500 => BadgeVariant::Destructive,
+        Some(status) if status >= 400 => BadgeVariant::Warning,
+        _ => BadgeVariant::Secondary,
     }
 }
 
@@ -507,9 +507,12 @@ mod tests {
         assert_eq!(status_text(&row(None, true)), "ERR");
         assert_eq!(status_text(&row(None, false)), "—");
         assert_eq!(status_text(&row(Some(304), false)), "304");
-        assert_eq!(status_tone(&row(Some(500), false)), Tone::Critical);
-        assert_eq!(status_tone(&row(Some(404), false)), Tone::Caution);
-        assert_eq!(status_tone(&row(Some(200), false)), Tone::Neutral);
+        assert_eq!(
+            status_tone(&row(Some(500), false)),
+            BadgeVariant::Destructive
+        );
+        assert_eq!(status_tone(&row(Some(404), false)), BadgeVariant::Warning);
+        assert_eq!(status_tone(&row(Some(200), false)), BadgeVariant::Secondary);
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(999), "999 B");
         assert_eq!(format_bytes(1536), "1.5 KB");

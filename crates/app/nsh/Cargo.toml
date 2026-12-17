@@ -20,6 +20,8 @@ envboard-host.workspace = true
 envboard-admin.workspace = true
 envboard-protocol.workspace = true
 envboard-engine.workspace = true
+# 设计系统：页面直接使用官方组件（Button/Input/Field/Dialog/Table/…）。
+nsh-longbridge.workspace = true
 # 宿主要自己的 tokio 运行时（`prepare().startup()` 得在 tokio 上下文里 await）。
 tokio.workspace = true
 serde_json.workspace = true

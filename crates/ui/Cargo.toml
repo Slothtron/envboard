@@ -15,6 +15,9 @@ publish = false
 [dependencies]
 nsh-base.workspace = true
 nsh-core.workspace = true
+# 设计系统本体：官方 nsh-longbridge（Apache-2.0）。rev 钉死 —— 它 0.1.x 尚未发版，
+# 只能走 git 依赖；升级是显式动作，不做版本漂移。
+nsh-longbridge.workspace = true
 
 [dev-dependencies]
 # 令牌对账测试要自己解析主题 JSON，不借道 nsh-base 的解析器：

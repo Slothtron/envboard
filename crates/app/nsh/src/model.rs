@@ -1,8 +1,8 @@
 //! 业务语义：环境是什么、状态有哪几种、每种状态在界面上长什么样。
 //!
-//! 这一层**不画东西**。它只做三件事：把 `EnvView.health` 翻成 `(Tone, Shape, 文案)`，
-//! 把一组环境算成状态条上的计数，把 `EnvView` 收成界面用的 `Env`。
-//! 颜色与像素在 `envboard_ui`，布局在 `pages`。
+//! 这一层**不画东西**。它只做三件事：把 `EnvView.health` 翻成
+//! `(BadgeVariant, 文案)`，把一组环境算成状态条上的计数，把 `EnvView` 收成
+//! 界面用的 `Env`。观感（颜色、字阶、尺寸）全部来自 nsh-longbridge，布局在 `pages`。
 //!
 //! M3 起数据来自 `AdminService::snapshot()`；`fixture()` 只在 golden 用
 //! （`NG_GOLDEN=1`），把八种状态摆齐、逐像素基线才稳定。
@@ -17,7 +17,7 @@ pub mod har;
 use envboard_protocol::EnvView;
 use nsh_core::prelude::*;
 
-use envboard_ui::primitives::{self as ui, Shape, Tone};
+use nsh_longbridge::{BadgeVariant, badge};
 
 // ---- 状态 ------------------------------------------------------------------
 
@@ -59,16 +59,14 @@ impl Health {
         }
     }
 
-    /// 颜色语气与形状。形状只剩实心/空心两档（旧的点+条/叹号在真机上不可读，
-    /// 已删）；细分语气由 `Tone` 的色与状态文字承担，形状只区分活/停。
-    pub fn tone_shape(self) -> (Tone, Shape) {
+    /// 状态徽标的语气：绿=在跑、琥珀=需留意、红=坏了、次要=停着。
+    /// 颜色本体是库的 `BadgeVariant`，主题换色时跟着换。
+    pub fn badge_variant(self) -> BadgeVariant {
         match self {
-            Health::Running => (Tone::Success, Shape::Dot),
-            Health::Stopped => (Tone::Neutral, Shape::Ring),
-            Health::Starting => (Tone::Neutral, Shape::Ring),
-            Health::Unhealthy => (Tone::Caution, Shape::Dot),
-            Health::PortConflict => (Tone::Critical, Shape::Dot),
-            Health::Failed => (Tone::Critical, Shape::Dot),
+            Health::Running => BadgeVariant::Success,
+            Health::Stopped | Health::Starting => BadgeVariant::Secondary,
+            Health::Unhealthy => BadgeVariant::Warning,
+            Health::PortConflict | Health::Failed => BadgeVariant::Destructive,
         }
     }
 
@@ -114,23 +112,34 @@ impl Route {
     }
 }
 
-/// 列表列与抽屉头都用这一个入口，`width` 由调用方给（列表给列宽，抽屉头给自然宽）。
+/// 状态徽标：`Badge`，语气由健康态决定。列表列与抽屉头都用这一个入口。
+#[allow(dead_code)]
 pub fn status_cell_for(health: Health, width: f32) -> impl IntoElement {
-    let (tone, shape) = health.tone_shape();
-    ui::status_cell(tone, shape, health.label(), width)
+    view()
+        .w(px(width))
+        .flex_row()
+        .items_center()
+        .child(status_badge(health))
 }
 
 /// 虚拟列表用的随行版：状态由闭包现取，同一个格挪给另一行时重跑绑定即可。
+#[allow(dead_code)]
 pub fn status_cell_live_for<H>(health: H, width: f32) -> impl IntoElement
 where
     H: Fn() -> Health + Copy + 'static,
 {
-    ui::status_cell_live(
-        move || health().tone_shape().0,
-        move || health().tone_shape().1,
-        move || health().label().to_owned(),
-        width,
+    view().w(px(width)).flex_row().items_center().child(
+        badge()
+            .variant(move || health().badge_variant())
+            .child(text(move || health().label().to_owned())),
     )
+}
+
+/// 状态徽标本体（不带宽度约束），抽屉头等自然宽处用。
+pub fn status_badge(health: Health) -> impl IntoElement {
+    badge()
+        .variant(health.badge_variant())
+        .child(health.label())
 }
 
 // ---- 环境 ------------------------------------------------------------------
@@ -312,11 +321,11 @@ impl Ca {
     }
 
     /// 顶部那条提示的语气：信了是绿的，其余一律警。
-    pub fn tone(&self) -> Tone {
+    pub fn tone(&self) -> BadgeVariant {
         if self.trusted() {
-            Tone::Success
+            BadgeVariant::Success
         } else {
-            Tone::Caution
+            BadgeVariant::Warning
         }
     }
 

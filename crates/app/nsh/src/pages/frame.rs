@@ -1,49 +1,18 @@
-//! 页面骨架的唯一定义（治理批次 2）。
+//! 页面骨架的唯一定义（治理批次 2）：顶部区 + 内容卡片。
 //!
-//! 环境、抓包、规则、上游代理四页过去各写一遍「根容器 + 内容窗格」：
-//! `.flex_1/.w_full/.h_full/.flex_col` 加内层 `.overflow_hidden/.bg(layer)`。
-//! 四份拷贝迟早会在某一页漏掉一条，于是同一语义的页面在跨页签时错位。
-//! 这里把骨架收成一处；页面只交进来「顶部若干条」和「内容区若干条」。
+//! 骨架本体在 `envboard_ui::chrome`（库不提供 AppShell，所以由应用自己画，
+//! 但只读库的令牌）。这里只剩一层转发，让页面代码读起来仍然是 `frame::page_frame`。
 //!
 //! 证书页是刻意的例外：它是居中说明页，没有工具栏与内容窗格，不套这个骨架。
 
-use envboard_ui::metrics as m;
-use envboard_ui::tokens as t;
 use nsh_core::prelude::*;
 
-/// 内容窗格需要定位浮层（抓包详情）时用这个版本；`relative` 只加在内层，
-/// 不挪动任何一个兄弟节点的布局位置。
+/// 需要在内层定位浮层（抓包详情抽屉）的页面用这个版本。
 pub(super) fn page_frame_relative(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElement {
-    frame(top, body, true)
+    envboard_ui::chrome::page_relative(top, body)
 }
 
 /// 常规页面骨架：顶部区（页签 / 工具条 / 错误条）+ 内容窗格。
 pub(super) fn page_frame(top: Vec<AnyElement>, body: Vec<AnyElement>) -> AnyElement {
-    frame(top, body, false)
-}
-
-fn frame(top: Vec<AnyElement>, body: Vec<AnyElement>, relative: bool) -> AnyElement {
-    // 内容窗格是卡片：四周留 `PAGE_GAP`，底色透出窗口的 `page` 灰，
-    // 靠一圈卡片描边与底色拉开层级（不再靠全文铺同一只色硬撑）。
-    let pane = view()
-        .flex_1()
-        .mx(px(m::PAGE_GAP))
-        .mb(px(m::PAGE_GAP))
-        .overflow_hidden()
-        .rounded(px(m::OVERLAY_RADIUS))
-        .border_1()
-        .border_color(t::card_stroke)
-        .bg(t::layer)
-        .children(body);
-    let pane = if relative { pane.relative() } else { pane };
-
-    view()
-        .flex_1()
-        .w_full()
-        .h_full()
-        .flex_col()
-        .bg(t::page)
-        .children(top)
-        .child(pane)
-        .into_element()
+    envboard_ui::chrome::page(top, body)
 }

@@ -15,8 +15,11 @@ use nsh_core::element::ImageSrc;
 use nsh_core::element::desktop;
 use nsh_core::prelude::*;
 
-use envboard_ui::primitives as ui;
-use envboard_ui::{font as f, metrics as m, tokens as t};
+use nsh_longbridge::ButtonVariant;
+use nsh_longbridge::{IconName, Size as ControlSize, button, tooltip};
+
+use envboard_ui::chrome;
+use envboard_ui::layout as m;
 
 use crate::actions::{self, Ctx};
 use crate::brand;
@@ -381,7 +384,7 @@ pub fn App() -> impl IntoElement {
                 .flex_col()
                 // The window declares Mica (`backdrop: Window`), so the page fill is
                 // translucent: 缟 at 0.80, 乌黑 at 0.80.
-                .bg(t::page)
+                .bg(chrome::page_bg)
                 .overflow_hidden()
                 // B1：只在窗口真的可见时挂载的「活体」子树。它不画任何东西（0×0、脱离
                 // 流），只承载环境快照循环；隐藏即卸载，循环与定时器一起消失。
@@ -523,20 +526,15 @@ fn toast_pill(message: String) -> impl IntoElement {
         .justify_center()
         .child(
             view()
-                .h(px(30.0))
                 .px(px(14.0))
+                .py(px(6.0))
                 .flex_row()
                 .items_center()
-                .rounded(px(m::OVERLAY_RADIUS))
+                .rounded(chrome::radius_lg())
                 .border_1()
-                .border_color(t::card_stroke)
-                .bg(t::card)
-                .child(
-                    text(message)
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_TEXT)
-                        .text_color(t::ink),
-                ),
+                .border_color(chrome::divider)
+                .bg(chrome::layer_bg)
+                .child(text(message).text_size(px(chrome::TEXT_SM_PT))),
         )
 }
 
@@ -563,20 +561,18 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
         .relative()
         .pl(px(14.0))
         .child(brand_mark())
-        .child(ui::spacer(10.0))
+        .child(chrome::spacer(10.0))
         .child(
             text(brand::NAME)
-                .text_size(px(f::BODY))
-                .font_family(f::FONT_DISPLAY)
-                .font_weight(f::W_SEMIBOLD)
-                .text_color(t::ink),
+                .text_size(px(chrome::TEXT_SM_PT))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(chrome::ink),
         )
-        .child(ui::spacer(8.0))
+        .child(chrome::spacer(8.0))
         .child(
             text(brand::TAGLINE)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .text_size(px(chrome::TEXT_XS_PT))
+                .text_color(chrome::ink_muted),
         )
         .child(view().flex_1())
         // 连接状态：轮询失败时这里立刻变橙并换字，不用等状态条被看见。
@@ -586,17 +582,17 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .px(px(8.0))
                 .flex_row()
                 .items_center()
+                .gap(px(5.0))
                 .rounded(px(10.0))
                 .border_1()
-                .border_color(t::control_stroke)
+                .border_color(chrome::divider)
                 .child(view().w(px(5.0)).h(px(5.0)).rounded(px(2.5)).bg(move || {
                     if cx.feedback.get().connection.is_some() {
-                        t::caution()
+                        chrome::caution_ink()
                     } else {
-                        t::success()
+                        chrome::success_ink()
                     }
                 }))
-                .child(ui::spacer(5.0))
                 .child(
                     text(move || {
                         if cx.feedback.get().connection.is_some() {
@@ -605,12 +601,11 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                             "已连接"
                         }
                     })
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_TEXT)
-                    .text_color(t::ink_secondary),
+                    .text_size(px(chrome::TEXT_XS_PT))
+                    .text_color(chrome::ink_muted),
                 ),
         )
-        .child(ui::spacer(8.0))
+        .child(chrome::spacer(8.0))
         .child(
             view()
                 .h(px(20.0))
@@ -618,20 +613,18 @@ fn title_bar(cx: Ctx) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .rounded(px(10.0))
-                .bg(t::hover_fill)
+                .bg(chrome::layer_bg)
                 .child(
-                    // 主题名随切随变（V-1）：标题栏报的是“现在是什么外观”，
-                    // 不是启动时是什么外观。入口在侧栏的「设置」上，这条只是回显。
-                    ui::with_hint(
+                    // 主题名随切随变（V-1）：标题栏报的是"现在是什么外观"。
+                    // 入口在侧栏的「设置」上，这条只是回显。
+                    tooltip().child("外观在设置中切换").child(
                         text(move || cx.theme.get().label())
-                            .text_size(px(f::CAPTION))
-                            .font_family(f::FONT_TEXT)
-                            .text_color(t::ink_tertiary),
-                        "外观在设置中切换",
+                            .text_size(px(chrome::TEXT_XS_PT))
+                            .text_color(chrome::ink_muted),
                     ),
                 ),
         )
-        .child(ui::spacer(12.0))
+        .child(chrome::spacer(12.0))
         // Windows 画三个 caption 按钮的位置，一个不差。
         .child(view().w(px(m::CAPTION_W)))
 }
@@ -645,128 +638,109 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
     let route = cx.route;
     let collapsed = cx.sidebar_collapsed;
     let icon_only = move || collapsed.get();
-    view()
-        .w(move || {
-            px(if collapsed.get() {
-                m::SIDEBAR_W_SM
-            } else {
-                m::SIDEBAR_W
-            })
-        })
-        .flex_shrink_0()
-        .flex_col()
-        .px(px(8.0))
-        .pt(px(12.0))
-        .pb(px(8.0))
-        .border_r_1()
-        .border_color(t::divider)
-        .bg(t::layer)
-        .child(when(
-            move || !collapsed.get(),
-            move || ui::nav_group_label("环境"),
-        ))
-        // 六个一级目的地同住共享 tabs 容器（EB-UI-GUIDES-01 阶段 1）：
-        // 方向键 roving 与滑动选中 pill 归原生；间隔/组标题/分隔线作
-        // 非 tab 子项同住，不注册、不抢焦点。设置与收起留在容器外
-        // （动作项，不是目的地，不进 roving 组）。
-        .child(ui::sidebar_tabs(vec![
-            ui::sidebar_dest_live(
-                ui::IconKind::Activity,
+
+    // 一个目的地：库的 ghost 按钮（图标 + 文字），选中态用 `selected`。
+    // 收起时只留图标 + tooltip。侧栏布局（宽、内边距、右边线）由 chrome 给。
+    let item = move |icon: IconName,
+                     label: &'static str,
+                     selected: bool,
+                     press: Box<dyn Fn() + 'static>| {
+        let el = button()
+            .variant(ButtonVariant::Ghost)
+            .size(ControlSize::Sm)
+            .icon(icon)
+            .selected(selected)
+            .icon_only(icon_only())
+            .accessibility_label(label)
+            .w_full()
+            .on_press(move |_: &_| press());
+        let el = if icon_only() {
+            el
+        } else {
+            el.child(label).justify_start()
+        };
+        let el = el.into_element();
+        if icon_only() {
+            tooltip().child(label).child(el).into_element()
+        } else {
+            el
+        }
+    };
+
+    chrome::sidebar(
+        {
+            let mut children: Vec<AnyElement> = Vec::new();
+            if !collapsed.get() {
+                children.push(chrome::nav_group_label("环境"));
+            }
+            children.push(item(
+                IconName::Activity,
                 "实例",
-                icon_only,
-                move || route.get() == Route::Instances,
-                move || actions::go_route(cx, Route::Instances),
-            )
-            .into_element(),
-            ui::vspacer(2.0).into_element(),
-            ui::sidebar_dest_live(
-                ui::IconKind::List,
+                route.get() == Route::Instances,
+                Box::new(move || actions::go_route(cx, Route::Instances)),
+            ));
+            children.push(item(
+                IconName::File,
                 "规则",
-                icon_only,
-                move || route.get() == Route::Rules,
-                move || actions::go_route(cx, Route::Rules),
-            )
-            .into_element(),
-            ui::vspacer(2.0).into_element(),
-            ui::sidebar_dest_live(
-                ui::IconKind::Network,
+                route.get() == Route::Rules,
+                Box::new(move || actions::go_route(cx, Route::Rules)),
+            ));
+            children.push(item(
+                IconName::Archive,
                 "上游代理",
-                icon_only,
-                move || route.get() == Route::Proxies,
-                move || actions::go_route(cx, Route::Proxies),
-            )
-            .into_element(),
-            ui::vspacer(2.0).into_element(),
-            ui::sidebar_dest_live(
-                ui::IconKind::Shield,
+                route.get() == Route::Proxies,
+                Box::new(move || actions::go_route(cx, Route::Proxies)),
+            ));
+            children.push(item(
+                IconName::Tag,
                 "能力实例",
-                icon_only,
-                move || route.get() == Route::Capabilities,
-                move || actions::go_route(cx, Route::Capabilities),
-            )
-            .into_element(),
-            ui::vspacer(12.0).into_element(),
-            ui::toned_divider().into_element(),
-            ui::vspacer(12.0).into_element(),
-            when(
-                move || !collapsed.get(),
-                move || ui::nav_group_label("工具"),
-            )
-            .into_element(),
-            ui::sidebar_dest_live(
-                ui::IconKind::Search,
+                route.get() == Route::Capabilities,
+                Box::new(move || actions::go_route(cx, Route::Capabilities)),
+            ));
+            children.push(chrome::vspacer(8.0).into_element());
+            children.push(nsh_longbridge::separator().into_element());
+            children.push(chrome::vspacer(8.0).into_element());
+            if !collapsed.get() {
+                children.push(chrome::nav_group_label("工具"));
+            }
+            children.push(item(
+                IconName::Search,
                 "抓包",
-                icon_only,
-                move || route.get() == Route::Capture,
-                move || actions::go_route(cx, Route::Capture),
-            )
-            .into_element(),
-            ui::vspacer(2.0).into_element(),
-            ui::sidebar_dest_live(
-                ui::IconKind::Lock,
+                route.get() == Route::Capture,
+                Box::new(move || actions::go_route(cx, Route::Capture)),
+            ));
+            children.push(item(
+                IconName::Check,
                 "证书",
-                icon_only,
-                move || route.get() == Route::Certificate,
-                move || actions::go_route(cx, Route::Certificate),
-            )
-            .into_element(),
-        ]))
-        .child(view().flex_1())
-        // 设置贴栏底：原在顶栏右侧，顶栏删除后收进侧栏，不占标题栏拖动区。
-        .child(ui::sidebar_item_live(
-            ui::IconKind::Settings,
-            "设置",
-            icon_only,
-            move || cx.settings.get(),
-            move || cx.settings.set(true),
-        ))
-        .child(ui::vspacer(2.0))
-        // 展开/收起切换：展开态是「收起」（ChevronLeft），收起态是「展开」
-        // （ChevronRight，仅图标）。切换走 actions::toggle_sidebar（落盘）。
-        .child(when(
-            move || !collapsed.get(),
-            move || {
-                ui::sidebar_item_live(
-                    ui::IconKind::ChevronLeft,
-                    "收起",
-                    icon_only,
-                    || false,
-                    move || actions::toggle_sidebar(cx),
-                )
-            },
-        ))
-        .child(when(
-            move || collapsed.get(),
-            move || {
-                ui::sidebar_item_live(
-                    ui::IconKind::ChevronRight,
-                    "展开",
-                    icon_only,
-                    || false,
-                    move || actions::toggle_sidebar(cx),
-                )
-            },
-        ))
+                route.get() == Route::Certificate,
+                Box::new(move || actions::go_route(cx, Route::Certificate)),
+            ));
+            children
+        },
+        collapsed.get(),
+    )
+    .child(view().flex_1())
+    .child(item(
+        IconName::Settings,
+        "设置",
+        cx.settings.get(),
+        Box::new(move || cx.settings.set(true)),
+    ))
+    .child(
+        button()
+            .variant(ButtonVariant::Ghost)
+            .size(ControlSize::Sm)
+            .icon(if collapsed.get() {
+                IconName::ChevronRight
+            } else {
+                IconName::ChevronLeft
+            })
+            .icon_only(collapsed.get())
+            .accessibility_label(if collapsed.get() { "展开" } else { "收起" })
+            .w_full()
+            .on_press(move |_: &_| actions::toggle_sidebar(cx))
+            .child(if collapsed.get() { "" } else { "收起" }),
+    )
 }
 
 // ---- 状态栏 --------------------------------------------------------------
@@ -785,8 +759,8 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
         .items_center()
         .px(px(14.0))
         .border_t_1()
-        .border_color(t::divider)
-        .bg(t::layer)
+        .border_color(chrome::divider)
+        .bg(chrome::layer_bg)
         .child(
             text(move || {
                 if cx.route.get().is_env_group() {
@@ -800,9 +774,9 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
                     }
                 }
             })
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .text_color(t::ink_secondary),
+            .text_size(px(chrome::TEXT_XS_PT))
+            .font_family(chrome::FONT_SANS)
+            .text_color(chrome::ink_muted),
         )
         .child(view().flex_1())
         .child(
@@ -822,17 +796,17 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
                     model::attention_line(&cx.envs.get())
                 }
             })
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
+            .text_size(px(chrome::TEXT_XS_PT))
+            .font_family(chrome::FONT_SANS)
             .text_color(move || {
                 if cx.feedback.get().active(cx.route.get()).is_some() {
-                    t::critical()
+                    chrome::critical()
                 } else if cx.route.get().is_env_group() {
-                    t::caution_ink()
+                    chrome::caution_ink()
                 } else if cx.ca.get().is_some_and(|ca| ca.trusted()) {
-                    t::ink_secondary()
+                    chrome::ink_muted()
                 } else {
-                    t::caution_ink()
+                    chrome::caution_ink()
                 }
             }),
         )
@@ -848,9 +822,9 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
                         .unwrap_or_else(|| "—".to_owned())
                 }
             })
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_MONO)
-            .text_color(t::ink_tertiary),
+            .text_size(px(chrome::TEXT_XS_PT))
+            .font_family(chrome::FONT_MONO)
+            .text_color(chrome::ink_muted),
         )
 }
 

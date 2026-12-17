@@ -58,11 +58,11 @@ fn modal_host_mounts_all_five_dialogs() {
             "{name} 还在页面里挂载编辑器模态"
         );
     }
-    // 三个编辑器都套了平台原生 dialog，Esc / 焦点隔离才一致。
+    // 三个编辑器都套了 nsh-longbridge 的 dialog，Esc / 焦点隔离才一致。
     for src in [ENV_EDITOR, RULES, PROXIES] {
         assert!(
-            src.contains("nsh_base::dialog()"),
-            "编辑器缺少 nsh_base::dialog() 的原生行为"
+            src.contains("nsh_longbridge::dialog()"),
+            "编辑器缺少 nsh_longbridge::dialog() 的原生行为"
         );
     }
 }

@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use envboard_protocol::Record;
-use envboard_ui::primitives::Tone;
+use nsh_longbridge::BadgeVariant;
 
 use crate::model::body::Body;
 use crate::model::capture::format_bytes;
@@ -189,14 +189,14 @@ impl Detail {
         }
     }
 
-    pub fn status_tone(&self) -> Tone {
+    pub fn status_tone(&self) -> BadgeVariant {
         if self.inner.error.is_some() {
-            return Tone::Critical;
+            return BadgeVariant::Destructive;
         }
         match self.inner.status {
-            Some(status) if status >= 500 => Tone::Critical,
-            Some(status) if status >= 400 => Tone::Caution,
-            _ => Tone::Neutral,
+            Some(status) if status >= 500 => BadgeVariant::Destructive,
+            Some(status) if status >= 400 => BadgeVariant::Warning,
+            _ => BadgeVariant::Secondary,
         }
     }
 
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(d.method(), "POST");
         assert_eq!(d.url(), "https://api.example.com/v1/orders?page=2");
         assert_eq!(d.status_text(), "502");
-        assert_eq!(d.status_tone(), Tone::Critical);
+        assert_eq!(d.status_tone(), BadgeVariant::Destructive);
         assert_eq!(d.request_headers().len(), 2);
         assert_eq!(d.request_headers()[0].0, "Content-Type");
         // content-type 只留媒体类型；响应头大小写不敏感也能找到
@@ -307,7 +307,7 @@ mod tests {
             ..Record::default()
         });
         assert_eq!(d.status_text(), "ERR");
-        assert_eq!(d.status_tone(), Tone::Critical);
+        assert_eq!(d.status_tone(), BadgeVariant::Destructive);
         assert_eq!(d.error(), Some("connection reset"));
     }
 

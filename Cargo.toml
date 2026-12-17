@@ -43,6 +43,9 @@ nsh-base = "=0.10.0"
 # 不开这个 feature 时只剩平台图片回退路径、画不出 SVG 矢量图标（2026-12-11
 # 探针实测）。代价是 resvg 等解析依赖进锁定树。
 nsh-core = { version = "=0.10.0", features = ["svg"] }
+# 官方设计系统库（Apache-2.0）。0.1.x 尚未发 crates.io，只能钉 git rev；
+# 升级是显式动作，不做版本漂移。
+nsh-longbridge = { git = "https://github.com/longbridge/nsh-longbridge", rev = "4b5e446fa9901750c9c475d2860ede3a1d526951" }
 
 # 外部依赖：版本写在这里，成员一律 `workspace = true`。
 #

@@ -16,12 +16,11 @@
 use std::sync::Arc;
 
 use envboard_protocol::{CaptureRow, Record, RecordBody, RecordRequest, RecordResponse};
-use nsh_base::{button as base_button, tab as base_tab};
 use nsh_core::prelude::*;
+use nsh_longbridge::{BadgeVariant, ButtonVariant, IconName, Size, badge, button, textarea};
 
-use envboard_ui::forms::{self, ButtonSize, ButtonVariant};
-use envboard_ui::primitives as ui;
-use envboard_ui::{font as f, metrics as m, tokens as t};
+use envboard_ui::chrome::{self, FONT_MONO, FONT_SANS, TEXT_XS_PT};
+use envboard_ui::layout as m;
 
 use crate::actions::{self, Ctx};
 use crate::model::Route;
@@ -322,7 +321,7 @@ pub fn page(ctx: Ctx) -> impl IntoElement {
             when(
                 move || cap_info.meta.get().error.is_some(),
                 move || {
-                    ui::error_bar(
+                    chrome::error_bar(
                         "抓包数据读取失败",
                         cap_info.meta.get().error.unwrap_or_default(),
                         move || cap_info.meta.update(|meta| meta.error = None),
@@ -480,25 +479,30 @@ fn toolbar(cap: Cap) -> impl IntoElement {
         .px(px(16.0))
         .flex_row()
         .items_center()
-        .child(ui::btn_text("← 环境", t::ink_secondary, move || {
-            actions::go_route(cap.ctx, Route::Instances)
-        }))
-        .child(ui::spacer(10.0))
+        .child(
+            button()
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .icon(IconName::ChevronLeft)
+                .on_press(move |_: &_| actions::go_route(cap.ctx, Route::Instances))
+                .child("环境"),
+        )
+        .child(chrome::spacer(10.0))
         .child(
             text(move || cap.name.get())
-                .text_size(px(f::BODY))
-                .font_family(f::FONT_TEXT)
-                .font_weight(f::W_SEMIBOLD)
-                .text_color(t::ink),
+                .text_size(px(chrome::TEXT_SM_PT))
+                .font_family(FONT_SANS)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(chrome::ink()),
         )
-        .child(ui::spacer(8.0))
+        .child(chrome::spacer(8.0))
         .child(
             text(listen)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink_tertiary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_MONO)
+                .text_color(chrome::ink_muted()),
         )
-        .child(ui::spacer(12.0))
+        .child(chrome::spacer(12.0))
         // 会话 chip：会话号 · 已捕获 · 丢弃。数字全部来自数据面，不在这里自己数。
         .child(
             view()
@@ -508,7 +512,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
                 .items_center()
                 .rounded(px(12.0))
                 .border_1()
-                .border_color(t::control_stroke)
+                .border_color(chrome::divider)
                 .child(
                     text(move || {
                         let meta = cap.meta.get();
@@ -519,62 +523,46 @@ fn toolbar(cap: Cap) -> impl IntoElement {
                             thousands(meta.dropped)
                         )
                     })
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_MONO)
-                    .text_color(t::ink_secondary),
+                    .text_size(px(TEXT_XS_PT))
+                    .font_family(FONT_MONO)
+                    .text_color(chrome::ink_muted()),
                 ),
         )
         .child(view().flex_1())
         .child(when(
             move || !running(),
             move || {
-                forms::button_with_icon_sized(
-                    "开启抓包",
-                    ButtonVariant::Primary,
-                    ButtonSize::Compact,
-                    t::on_brand,
-                    false,
-                    false,
-                    ui::IconKind::Play,
-                    move || toggle_capture(cap, false),
-                )
+                button()
+                    .variant(ButtonVariant::Default)
+                    .size(Size::Sm)
+                    .on_press(move |_: &_| toggle_capture(cap, false))
+                    .child("开启抓包")
             },
         ))
         .child(when(running, move || {
-            forms::button_with_icon_sized(
-                "停止抓包",
-                ButtonVariant::Secondary,
-                ButtonSize::Compact,
-                t::ink,
-                false,
-                false,
-                ui::IconKind::Square,
-                move || toggle_capture(cap, true),
-            )
+            button()
+                .variant(ButtonVariant::Outline)
+                .size(Size::Sm)
+                .on_press(move |_: &_| toggle_capture(cap, true))
+                .child("停止抓包")
         }))
-        .child(ui::spacer(6.0))
-        .child(forms::button_with_icon_sized(
-            "清空",
-            ButtonVariant::Text,
-            ButtonSize::Compact,
-            t::ink_secondary,
-            false,
-            false,
-            ui::IconKind::Trash,
-            move || ask_clear(cap),
-        ))
-        .child(ui::spacer(6.0))
+        .child(
+            button()
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .icon(IconName::Trash2)
+                .on_press(move |_: &_| ask_clear(cap))
+                .child("清空"),
+        )
         // 导出对齐桌面工具条：只出 HAR（JSONL 是后端能力，页面不摆两个按钮）。
-        .child(forms::button_with_icon_sized(
-            "导出 HAR",
-            ButtonVariant::Text,
-            ButtonSize::Compact,
-            t::brand_ink,
-            false,
-            false,
-            ui::IconKind::Download,
-            move || actions::export_har(cap.ctx, cap.name.get_untracked()),
-        ))
+        .child(
+            button()
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .icon(IconName::Download)
+                .on_press(move |_: &_| actions::export_har(cap.ctx, cap.name.get_untracked()))
+                .child("导出 HAR"),
+        )
 }
 
 fn toggle_capture(cap: Cap, running: bool) {
@@ -623,9 +611,9 @@ fn table_head(cap: Cap) -> impl IntoElement {
         .w_full()
         .flex_row()
         .items_center()
-        .bg(t::page)
+        .bg(chrome::page_bg())
         .border_b_1()
-        .border_color(t::divider)
+        .border_color(chrome::divider)
         .child(head_cell("#", COL_ID))
         .child(head_cell("方法", COL_METHOD))
         .child(head_button(cap, Column::Status, COL_STATUS))
@@ -644,9 +632,9 @@ fn head_cell(label: &'static str, width: f32) -> impl IntoElement {
         .pl(px(12.0))
         .child(
             text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_SANS)
+                .text_color(chrome::ink_muted()),
         )
 }
 
@@ -659,14 +647,14 @@ fn head_cell_grow(label: &'static str) -> impl IntoElement {
         .pl(px(12.0))
         .child(
             text(label)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_SANS)
+                .text_color(chrome::ink_muted()),
         )
 }
 
 /// 可点的表头：一行两件事——「这一列叫什么」与「现在按它筛什么」。
-fn head_button(cap: Cap, column: Column, width: f32) -> impl IntoElement {
+fn head_button(cap: Cap, column: Column, _width: f32) -> impl IntoElement {
     let label = move || match column {
         Column::Status => {
             let filter = cap.status.get();
@@ -685,41 +673,25 @@ fn head_button(cap: Cap, column: Column, width: f32) -> impl IntoElement {
             }
         }
     };
-    let active = move || match column {
+    let _active = move || match column {
         Column::Status => cap.status.get() != StatusFilter::All,
         Column::Type => cap.res.get() != ResFilter::All,
     };
     let open = move || cap.panel.get() == Some(column);
     // 开合态是按压态不是选中态：button(selected) 承载开/合的视觉状态
     // 与读屏播报，press 逻辑不变（toggle panel 信号）。
-    base_button()
+    button()
+        .variant(ButtonVariant::Ghost)
+        .size(Size::Sm)
         .selected(open)
-        .on_press(move || {
+        .on_press(move |_: &_| {
             if cap.panel.get() == Some(column) {
                 cap.panel.set(None);
             } else {
                 cap.panel.set(Some(column));
             }
         })
-        .w(px(width))
-        .h_full()
-        .flex_row()
-        .items_center()
-        .pl(px(12.0))
-        .child(
-            text(label)
-                .flex_1()
-                .truncate()
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(move || {
-                    if open() || active() {
-                        t::brand_ink()
-                    } else {
-                        t::ink_tertiary()
-                    }
-                }),
-        )
+        .child(text(label).truncate())
 }
 
 /// 点开表头后出现在表头与列表之间的分段面板（列即筛选的「面板」那一半）。
@@ -731,8 +703,8 @@ fn panel_bar(cap: Cap) -> impl IntoElement {
         .flex_row()
         .items_center()
         .border_b_1()
-        .border_color(t::divider)
-        .bg(t::page)
+        .border_color(chrome::divider)
+        .bg(chrome::page_bg())
         .overflow_hidden()
         .child(when(
             move || cap.panel.get() == Some(Column::Status),
@@ -745,35 +717,55 @@ fn panel_bar(cap: Cap) -> impl IntoElement {
 }
 
 fn status_segments(cap: Cap) -> impl IntoElement {
-    let mut row = view().flex_row().items_center();
-    for filter in StatusFilter::ALL {
-        row = row.child(ui::pill_live(
-            filter.label(),
-            move || cap.counts.with(|counts| counts.status(filter)),
-            move || cap.status.get() == filter,
-            move || {
+    let mut group = nsh_longbridge::toggle_group()
+        .value(move || Some(vec![cap.status.get().label().into()]))
+        .on_change(move |values: &Vec<SharedString>| {
+            if let Some(first) = values.first()
+                && let Some(filter) = StatusFilter::ALL
+                    .into_iter()
+                    .find(|f| f.label() == first.as_str())
+            {
                 cap.status.set(filter);
                 cap.panel.set(None);
-            },
-        ));
-        row = row.child(ui::spacer(4.0));
+            }
+        });
+    for filter in StatusFilter::ALL {
+        group = group.child(
+            nsh_longbridge::toggle_group_item()
+                .value(filter.label())
+                .child(format!(
+                    "{} {}",
+                    filter.label(),
+                    cap.counts.with(|counts| counts.status(filter))
+                )),
+        );
     }
-    row
+    group
 }
 
 fn type_segments(cap: Cap) -> impl IntoElement {
-    let mut row = view().flex_row().items_center();
-    for filter in ResFilter::ALL {
-        row = row.child(ui::pill_live(
-            filter.label(),
-            move || cap.counts.with(|counts| counts.res(filter)),
-            move || cap.res.get() == filter,
-            move || {
+    let mut group = nsh_longbridge::toggle_group()
+        .value(move || Some(vec![cap.res.get().label().into()]))
+        .on_change(move |values: &Vec<SharedString>| {
+            if let Some(first) = values.first()
+                && let Some(filter) = ResFilter::ALL
+                    .into_iter()
+                    .find(|f| f.label() == first.as_str())
+            {
                 cap.res.set(filter);
                 cap.panel.set(None);
-            },
-        ));
-        row = row.child(ui::spacer(4.0));
+            }
+        });
+    for filter in ResFilter::ALL {
+        group = group.child(
+            nsh_longbridge::toggle_group_item()
+                .value(filter.label())
+                .child(format!(
+                    "{} {}",
+                    filter.label(),
+                    cap.counts.with(|counts| counts.res(filter))
+                )),
+        );
     }
     // 九片在窄窗里放不下：横向滚动，不折行撑高（表头高度在任何窗宽下都一样）。
     scroll()
@@ -781,7 +773,7 @@ fn type_segments(cap: Cap) -> impl IntoElement {
         .scrollbar(false)
         .flex_1()
         .h_full()
-        .child(row)
+        .child(group)
 }
 
 // ---- 列表 ----------------------------------------------------------------
@@ -839,21 +831,25 @@ fn empty_state(cap: Cap) -> impl IntoElement {
                     "还没有记录：让请求走这个环境的代理地址，就会出现在这里。".to_owned()
                 }
             })
-            .text_size(px(f::CAPTION))
-            .font_family(f::FONT_TEXT)
-            .text_color(t::ink_tertiary),
+            .text_size(px(TEXT_XS_PT))
+            .font_family(FONT_SANS)
+            .text_color(chrome::ink_muted()),
         )
-        .child(ui::vspacer(8.0))
+        .child(chrome::vspacer(8.0))
         .child(when(
             move || {
                 cap.rows.with(|rows| !rows.is_empty())
                     && (cap.status.get() != StatusFilter::All || cap.res.get() != ResFilter::All)
             },
             move || {
-                ui::btn_subtle("清除筛选", move || {
-                    cap.status.set(StatusFilter::All);
-                    cap.res.set(ResFilter::All);
-                })
+                button()
+                    .variant(ButtonVariant::Ghost)
+                    .size(Size::Sm)
+                    .on_press(move |_: &_| {
+                        cap.status.set(StatusFilter::All);
+                        cap.res.set(ResFilter::All);
+                    })
+                    .child("清除筛选")
             },
         ))
 }
@@ -902,7 +898,7 @@ fn row_at(at: Position, cap: Cap) -> impl IntoElement {
     ];
     let is_selected = move || cap.selected.get() == Some(id());
     let at_index = at.index();
-    ui::row_shell(is_selected, move || {
+    let open = move || {
         let id = cap.indexes.with(|indexes| {
             indexes
                 .get(at_index)
@@ -913,38 +909,34 @@ fn row_at(at: Position, cap: Cap) -> impl IntoElement {
                 .unwrap_or(0)
         });
         open_detail(cap, id);
-    })(cells)
-}
-
-fn mono_cell(label: impl IntoReactive<SharedString> + 'static, width: f32) -> impl IntoElement {
-    cell_with(label, width, f::FONT_MONO, t::ink_secondary)
-}
-
-fn quiet_mono(label: impl IntoReactive<SharedString> + 'static, width: f32) -> impl IntoElement {
-    cell_with(label, width, f::FONT_MONO, t::ink_tertiary)
-}
-
-fn cell_with(
-    label: impl IntoReactive<SharedString> + 'static,
-    width: f32,
-    font: &'static str,
-    ink: fn() -> AdaptiveColor,
-) -> impl IntoElement {
+    };
     view()
-        .w(px(width))
+        .w_full()
         .h(px(m::ROW_H))
         .flex_row()
         .items_center()
-        .pl(px(12.0))
-        .overflow_hidden()
-        .child(
-            text(label)
-                .flex_1()
-                .truncate()
-                .text_size(px(f::CAPTION))
-                .font_family(font)
-                .text_color(ink),
-        )
+        .border_b_1()
+        .border_color(chrome::divider())
+        .border_color(move || {
+            if is_selected() {
+                chrome::brand_ink()
+            } else {
+                chrome::divider()
+            }
+        })
+        .on_press(move |event: &nsh_core::element::PressEvent| {
+            let _ = event;
+            open();
+        })
+        .children(cells)
+}
+
+fn mono_cell(label: impl IntoReactive<SharedString> + 'static, width: f32) -> impl IntoElement {
+    chrome::cell_with(label, width, true, chrome::ink_muted)
+}
+
+fn quiet_mono(label: impl IntoReactive<SharedString> + 'static, width: f32) -> impl IntoElement {
+    chrome::cell_with(label, width, true, chrome::ink_muted)
 }
 
 /// 路径列吃掉剩下的宽度，永远单行省略（一行里的长 query 不许把行撑高）。
@@ -971,9 +963,9 @@ fn path_cell(at: Position, cap: Cap) -> impl IntoElement {
             text(path)
                 .flex_1()
                 .truncate()
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_MONO)
+                .text_color(chrome::ink()),
         )
 }
 
@@ -998,10 +990,14 @@ fn status_cell(at: Position, cap: Cap, width: f32) -> impl IntoElement {
                     cap.rows
                         .with(|rows| rows.get(*row_index).map(cap::status_tone))
                 })
-                .unwrap_or(ui::Tone::Neutral)
+                .unwrap_or(BadgeVariant::Secondary)
         })
     };
-    ui::status_cell_live(tone_of, || ui::Shape::Dot, text_of, width)
+    view()
+        .w(px(width))
+        .flex_row()
+        .items_center()
+        .child(badge().variant(tone_of).child(text(text_of).truncate()))
 }
 
 /// 点行的骨架延迟探针（仅 `harness` 构建）：把「进 `open_detail` → 骨架已写进信号」
@@ -1120,13 +1116,13 @@ fn detail_panel(cap: Cap) -> AnyElement {
         .z_index(1)
         .w(px(m::DRAWER_W))
         .flex_col()
-        .bg(t::layer)
+        .bg(chrome::layer_bg())
         .border_1()
-        .border_color(t::card_stroke)
-        .rounded(px(m::OVERLAY_RADIUS))
+        .border_color(chrome::divider)
+        .rounded(chrome::radius_lg())
         // 与环境抽屉同一档：详情面板是浮层，阴影标示它压在列表之上。
         .shadow_md()
-        .shadow_color(t::shadow_tint())
+        .shadow_color(chrome::shadow_color())
         .overflow_hidden()
         .child(detail_head(cap))
         .child(when(
@@ -1151,11 +1147,11 @@ fn detail_view<T>(cap: Cap, pick: impl Fn(&DetailView) -> T) -> Option<T> {
 
 fn detail_head(cap: Cap) -> impl IntoElement {
     let status_ink = move || {
-        let tone = detail_view(cap, |v| v.detail.status_tone()).unwrap_or(ui::Tone::Neutral);
+        let tone = detail_view(cap, |v| v.detail.status_tone()).unwrap_or(BadgeVariant::Secondary);
         match tone {
-            ui::Tone::Critical => t::critical(),
-            ui::Tone::Caution => t::caution_ink(),
-            _ => t::ink_secondary(),
+            BadgeVariant::Destructive => chrome::critical(),
+            BadgeVariant::Warning => chrome::caution_ink(),
+            _ => chrome::ink_muted(),
         }
     };
     let method = move || detail_view(cap, |v| v.detail.method().to_owned()).unwrap_or_default();
@@ -1166,7 +1162,7 @@ fn detail_head(cap: Cap) -> impl IntoElement {
         .w_full()
         .flex_col()
         .border_b_1()
-        .border_color(t::divider)
+        .border_color(chrome::divider)
         .child(
             view()
                 .h(px(m::BAR_H))
@@ -1177,45 +1173,46 @@ fn detail_head(cap: Cap) -> impl IntoElement {
                 .items_center()
                 .child(
                     text(method)
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_MONO)
-                        .text_color(t::ink),
+                        .text_size(px(TEXT_XS_PT))
+                        .font_family(FONT_MONO)
+                        .text_color(chrome::ink()),
                 )
-                .child(ui::spacer(10.0))
+                .child(chrome::spacer(10.0))
                 .child(
                     text(status)
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_MONO)
+                        .text_size(px(TEXT_XS_PT))
+                        .font_family(FONT_MONO)
                         .text_color(status_ink),
                 )
-                .child(ui::spacer(10.0))
+                .child(chrome::spacer(10.0))
                 .child(
                     text(time)
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_MONO)
-                        .text_color(t::ink_tertiary),
+                        .text_size(px(TEXT_XS_PT))
+                        .font_family(FONT_MONO)
+                        .text_color(chrome::ink_muted()),
                 )
                 .child(view().flex_1())
-                .child(ui::btn_icon(
-                    ui::IconKind::X,
-                    ButtonVariant::Text,
-                    ButtonSize::Compact,
-                    false,
-                    false,
-                    move || {
-                        cap.selected.set(None);
-                        cap.detail.set(None);
-                    },
-                )),
+                .child(
+                    button()
+                        .variant(ButtonVariant::Ghost)
+                        .size(Size::Sm)
+                        .icon_only(true)
+                        .icon(IconName::X)
+                        .accessibility_label("关闭")
+                        .on_press(move |_: &_| {
+                            cap.selected.set(None);
+                            cap.detail.set(None);
+                        }),
+                ),
         )
         .child(
             view().w_full().px(px(16.0)).pb(px(10.0)).child(
                 text(url)
                     .w_full()
                     .truncate()
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_MONO)
-                    .text_color(t::ink_secondary),
+                    .text_size(px(TEXT_XS_PT))
+                    .font_family(FONT_MONO)
+                    .text_color(chrome::ink_muted()),
             ),
         )
 }
@@ -1226,8 +1223,8 @@ fn skeleton_body() -> impl IntoElement {
         view()
             .w(px(width))
             .h(px(height))
-            .rounded(m::radius)
-            .bg(t::divider)
+            .rounded(chrome::radius)
+            .bg(chrome::divider)
     };
     view()
         .flex_1()
@@ -1236,23 +1233,23 @@ fn skeleton_body() -> impl IntoElement {
         .flex_col()
         .child(
             text("正在读取这条记录…")
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_SANS)
+                .text_color(chrome::ink_muted()),
         )
-        .child(ui::vspacer(14.0))
+        .child(chrome::vspacer(14.0))
         .child(bar(120.0, 14.0))
-        .child(ui::vspacer(8.0))
+        .child(chrome::vspacer(8.0))
         .child(bar(300.0, 14.0))
-        .child(ui::vspacer(8.0))
+        .child(chrome::vspacer(8.0))
         .child(bar(240.0, 14.0))
-        .child(ui::vspacer(18.0))
+        .child(chrome::vspacer(18.0))
         .child(
             view()
                 .w_full()
                 .h(px(200.0))
-                .rounded(m::radius)
-                .bg(t::control_fill),
+                .rounded(chrome::radius)
+                .bg(chrome::layer_bg()),
         )
 }
 
@@ -1263,9 +1260,11 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
         // 详情页签是选择态：原生 tab() 承载 tab 角色与 selected 播报；
         // 两项不进 Tabs 容器（详情页签区只有这两项，方向键 roving
         // 由阶段 2 的键盘走查再评估是否值得引入容器）。
-        base_tab()
+        button()
+            .variant(ButtonVariant::Ghost)
+            .size(Size::Sm)
             .selected(move || cap.tab.get() == index)
-            .on_press(move || cap.tab.set(index))
+            .on_press(move |_: &_| cap.tab.set(index))
             .h(px(m::TAB_H))
             .px(px(12.0))
             .flex_row()
@@ -1273,29 +1272,29 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
             .border_b_1()
             .border_color(move || {
                 if cap.tab.get() == index {
-                    t::brand()
+                    chrome::brand_ink()
                 } else {
-                    t::divider()
+                    chrome::divider()
                 }
             })
             .child(
                 text(label)
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_TEXT)
+                    .text_size(px(TEXT_XS_PT))
+                    .font_family(FONT_SANS)
                     .text_color(move || {
                         if cap.tab.get() == index {
-                            t::brand_ink()
+                            chrome::brand_ink()
                         } else {
-                            t::ink_secondary()
+                            chrome::ink_muted()
                         }
                     }),
             )
-            .child(ui::spacer(4.0))
+            .child(chrome::spacer(4.0))
             .child(
                 text(count.to_string())
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_MONO)
-                    .text_color(t::ink_tertiary),
+                    .text_size(px(TEXT_XS_PT))
+                    .font_family(FONT_MONO)
+                    .text_color(chrome::ink_muted()),
             )
     };
     view()
@@ -1305,8 +1304,8 @@ fn detail_tabs(cap: Cap) -> impl IntoElement {
         .flex_row()
         .items_center()
         .border_b_1()
-        .border_color(t::divider)
-        .bg(t::layer)
+        .border_color(chrome::divider)
+        .bg(chrome::layer_bg())
         .child(tab_button(0, "请求", request_count))
         .child(tab_button(1, "响应", response_count))
         .child(view().flex_1())
@@ -1368,33 +1367,34 @@ fn side_panel(cap: Cap, request: bool) -> AnyElement {
     let mut column = view().flex_col().p(px(16.0));
     if request {
         column = column
-            .child(ui::section_label("请求"))
-            .child(ui::kv("方法", detail.method().to_owned(), true))
-            .child(ui::kv("地址", detail.url(), true))
-            .child(ui::kv("时间", detail.time_text(), true))
-            .child(ui::kv("体积", detail.request_size_text(), true));
+            .child(chrome::section_label("请求"))
+            .child(chrome::kv("方法", detail.method().to_owned(), true))
+            .child(chrome::kv("地址", detail.url(), true))
+            .child(chrome::kv("时间", detail.time_text(), true))
+            .child(chrome::kv("体积", detail.request_size_text(), true));
     } else {
         column = column
-            .child(ui::section_label("响应"))
-            .child(ui::kv("状态", detail.status_text(), true))
-            .child(ui::kv("体积", detail.response_size_text(), true));
+            .child(chrome::section_label("响应"))
+            .child(chrome::kv("状态", detail.status_text(), true))
+            .child(chrome::kv("体积", detail.response_size_text(), true));
     }
     if let Some(error) = detail.error() {
-        column = column.child(ui::vspacer(8.0)).child(ui::alert(
-            ui::Tone::Critical,
-            "这条记录以错误结束",
-            error.to_owned(),
-        ));
+        column = column.child(chrome::vspacer(8.0)).child(
+            nsh_longbridge::alert()
+                .variant(nsh_longbridge::AlertVariant::Destructive)
+                .child(nsh_longbridge::alert_title().child("这条记录以错误结束"))
+                .child(nsh_longbridge::alert_description().child(error.to_owned())),
+        );
     }
     column
-        .child(ui::vspacer(14.0))
-        .child(ui::section_label(if request {
+        .child(chrome::vspacer(14.0))
+        .child(chrome::section_label(if request {
             "请求头"
         } else {
             "响应头"
         }))
         .child(headers_section(headers))
-        .child(ui::vspacer(14.0))
+        .child(chrome::vspacer(14.0))
         .child(body_section(cap, request, body, prettyable))
         .into_element()
 }
@@ -1404,9 +1404,9 @@ fn headers_section(headers: &[(String, String)]) -> impl IntoElement {
         return view()
             .child(
                 text("（没有记录到头部）")
-                    .text_size(px(f::CAPTION))
-                    .font_family(f::FONT_TEXT)
-                    .text_color(t::ink_tertiary),
+                    .text_size(px(TEXT_XS_PT))
+                    .font_family(FONT_SANS)
+                    .text_color(chrome::ink_muted()),
             )
             .into_element();
     }
@@ -1422,17 +1422,17 @@ fn headers_section(headers: &[(String, String)]) -> impl IntoElement {
                     text(name.clone())
                         .w(px(150.0))
                         .truncate()
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_MONO)
-                        .text_color(t::ink_tertiary),
+                        .text_size(px(TEXT_XS_PT))
+                        .font_family(FONT_MONO)
+                        .text_color(chrome::ink_muted()),
                 )
                 .child(
                     text(value.clone())
                         .flex_1()
                         .truncate()
-                        .text_size(px(f::CAPTION))
-                        .font_family(f::FONT_MONO)
-                        .text_color(t::ink_secondary),
+                        .text_size(px(TEXT_XS_PT))
+                        .font_family(FONT_MONO)
+                        .text_color(chrome::ink_muted()),
                 ),
         );
     }
@@ -1471,135 +1471,133 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
         .items_center()
         .child(
             text(title)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_secondary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_SANS)
+                .text_color(chrome::ink_muted()),
         )
-        .child(ui::spacer(8.0))
+        .child(chrome::spacer(8.0))
         .child(
             text(size)
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_MONO)
-                .text_color(t::ink_tertiary),
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_MONO)
+                .text_color(chrome::ink_muted()),
         )
         .child(view().flex_1());
 
     if prettyable {
-        head = head
-            .child(ui::choice_live(
-                "美化",
-                move || {
-                    cap.detail.with(|view| {
-                        view.as_ref()
-                            .map(|view| {
-                                if request {
-                                    view.request_pretty
-                                } else {
-                                    view.response_pretty
-                                }
-                            })
-                            .unwrap_or(false)
+        let pretty = move || {
+            cap.detail.with(|view| {
+                view.as_ref()
+                    .map(|view| {
+                        if request {
+                            view.request_pretty
+                        } else {
+                            view.response_pretty
+                        }
                     })
-                },
-                move || {
+                    .unwrap_or(false)
+            })
+        };
+        let label = move || {
+            if pretty() {
+                "美化".to_owned()
+            } else {
+                "原文".to_owned()
+            }
+        };
+        head = head.child(
+            nsh_longbridge::toggle_group()
+                .value(move || Some(vec![label().into()]))
+                .on_change(move |values: &Vec<SharedString>| {
+                    let Some(first) = values.first() else {
+                        return;
+                    };
+                    let want = first.as_str() == "美化";
                     cap.detail.update(|slot| {
                         if let Some(view) = slot.as_mut() {
-                            view.set_pretty(request, true);
+                            view.set_pretty(request, want);
                         }
                     });
-                },
-            ))
-            .child(ui::spacer(4.0))
-            .child(ui::choice_live(
-                "原文",
-                move || {
-                    cap.detail.with(|view| {
-                        view.as_ref()
-                            .map(|view| {
-                                if request {
-                                    !view.request_pretty
-                                } else {
-                                    !view.response_pretty
-                                }
-                            })
-                            .unwrap_or(true)
-                    })
-                },
-                move || {
-                    cap.detail.update(|slot| {
-                        if let Some(view) = slot.as_mut() {
-                            view.set_pretty(request, false);
-                        }
-                    });
-                },
-            ));
+                })
+                .child(
+                    nsh_longbridge::toggle_group_item()
+                        .value("美化")
+                        .child("美化"),
+                )
+                .child(
+                    nsh_longbridge::toggle_group_item()
+                        .value("原文")
+                        .child("原文"),
+                ),
+        );
     }
     if copyable {
-        head = head.child(ui::spacer(6.0)).child(ui::btn_text(
-            copy_label,
-            t::brand_ink,
-            // 点下去那一刻**从详情里现取**当前视图的文本：闭包得是 `Copy`
-            // （按钮按帧求值），而字符串不是。取到的 `Arc<str>` 在复制那一刻才
-            // 摊平成 `String`（S4：之前每次取都是整段克隆）。
-            move || {
-                let (text, pretty_now) = cap.detail.with(|slot| {
-                    slot.as_ref()
-                        .map(|view| {
-                            if request {
-                                (view.request_shown.clone(), view.request_pretty)
-                            } else {
-                                (view.response_shown.clone(), view.response_pretty)
-                            }
-                        })
-                        .unwrap_or((Arc::from(""), false))
-                });
-                copy_body(cap, text.to_string(), pretty_now);
-            },
-        ));
+        head = head.child(
+            button()
+                .variant(ButtonVariant::Ghost)
+                .size(Size::Sm)
+                .child(text(copy_label))
+                .on_press(move |_: &_| {
+                    // 点下去那一刻**从详情里现取**当前视图的文本（S4：之前每次取都是整段克隆）。
+                    let (text, pretty_now) = cap.detail.with(|slot| {
+                        slot.as_ref()
+                            .map(|view| {
+                                if request {
+                                    (view.request_shown.clone(), view.request_pretty)
+                                } else {
+                                    (view.response_shown.clone(), view.response_pretty)
+                                }
+                            })
+                            .unwrap_or((Arc::from(""), false))
+                    });
+                    copy_body(cap, text.to_string(), pretty_now);
+                }),
+        );
     }
 
     view()
         .w_full()
         .flex_col()
         .child(head)
-        .child(ui::vspacer(8.0))
+        .child(chrome::vspacer(8.0))
         .child(body_note(body, prettyable))
         .child(
-            ui::readonly_multiline_input(move || {
-                detail_view(cap, |v| v.rendered(request)).unwrap_or_default()
-            })
-            .min_h(px(120.0))
-            .max_h(px(360.0))
-            .w_full()
-            .px(px(10.0))
-            .py(px(8.0))
-            .font_family(f::FONT_MONO),
+            textarea()
+                .value(move || {
+                    Some(
+                        detail_view(cap, |v| v.rendered(request))
+                            .unwrap_or_default()
+                            .into(),
+                    )
+                })
+                .readonly(true)
+                .app_class(Some(
+                    "min-h-[120px] max-h-[360px] w-full font-mono text-xs".into(),
+                ))
+                .accessibility_label("正文"),
         )
         .child(when(
             move || detail_view(cap, |v| v.remaining(request) > 0).unwrap_or(false),
             move || {
-                view()
-                    .w_full()
-                    .pt(px(8.0))
-                    .flex_row()
-                    .items_center()
-                    .child(ui::btn_text(
-                        move || {
-                            let rest = detail_view(cap, |v| v.remaining(request)).unwrap_or(0);
-                            SharedString::from(format!(
-                                "继续加载剩余 {}",
-                                crate::model::capture::format_bytes(rest as u64)
-                            ))
-                        },
-                        t::brand_ink,
-                        move || {
+                view().w_full().pt(px(8.0)).flex_row().items_center().child(
+                    button()
+                        .variant(ButtonVariant::Ghost)
+                        .size(Size::Sm)
+                        .on_press(move |_: &_| {
                             cap.detail.update(|slot| {
                                 if let Some(view) = slot.as_mut() {
                                     view.load_more(request);
                                 }
                             });
-                        },
-                    ))
+                        })
+                        .child(text(move || {
+                            let rest = detail_view(cap, |v| v.remaining(request)).unwrap_or(0);
+                            SharedString::from(format!(
+                                "继续加载剩余 {}",
+                                crate::model::capture::format_bytes(rest as u64)
+                            ))
+                        })),
+                )
             },
         ))
 }
@@ -1633,9 +1631,9 @@ fn body_note(body: &Body, prettyable: bool) -> impl IntoElement {
         move || !line.is_empty(),
         move || {
             text(note.clone())
-                .text_size(px(f::CAPTION))
-                .font_family(f::FONT_TEXT)
-                .text_color(t::ink_tertiary)
+                .text_size(px(TEXT_XS_PT))
+                .font_family(FONT_SANS)
+                .text_color(chrome::ink_muted())
         },
     ))
 }

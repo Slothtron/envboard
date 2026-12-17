@@ -1,27 +1,24 @@
-//! `envboard-ui` —— 设计系统的全部：颜色角色、度量、字号、原语与统一表单控件。
+//! `envboard-ui` —— 应用外壳（chrome）：页面骨架、侧栏、标题栏、状态条，
+//! 以及页面之间重复出现的复合结构。
 //!
-//! 这个 crate 的边界靠 Cargo 守：`Cargo.toml` 里没有 `envboard-protocol`、
-//! 没有 `envboard-manager`、没有 `envboard-admin`。想在这里读一次实例列表
-//! 或调一次启停，编译就会失败 —— 这就是把它单独成 crate 的唯一硬理由。
+//! **观感不在这里。** 颜色、字阶、控件高度、圆角、间距、动效全部来自
+//! [nsh-longbridge](https://github.com/longbridge/nsh-longbridge)：本 crate 只是它的
+//! 组合层。规则（`AGENTS.md` §5b）：
 //!
-//! 它也不知道“环境”“规则”“端口”是什么：`primitives` 只接内容与回调，
-//! 业务词汇（`Health`、`Env`、列宽）在 `crates/app/nsh` 的 `model` 与 `pages` 里。
+//! - 库里有的组件一律直接用库的，不包装、不改名、不重写行为；
+//! - 库没有的（侧栏、标题栏、状态条、页骨架）才在这里自己画；
+//! - 自己画的也只读库的令牌（`theme().color(..)` / `theme().length(..)`），
+//!   不写裸色值；应用自己的排版常量在 [`layout`]。
 //!
-//! 主题是数据：`themes/default.json`（中性现代色板，51 键 × 浅/深两套）。
-//! 唯一源在这一个文件里，宿主用 `include_str!` 编进二进制，改色不必改代码。
-//! 文件名按约定的 `default` 命名；具体是哪套色写在 JSON 的 `name` 字段里。
+//! 这个 crate 的边界靠 Cargo 守：没有任何 `envboard-*` 业务依赖，所以这里读不到
+//! 实例列表、调不到门面 —— 业务词汇在 `crates/app/nsh`。
 
-pub mod atoms;
-pub mod font;
-pub mod forms;
-pub mod metrics;
-pub mod overlays;
-pub mod primitives;
-pub mod tokens;
+pub mod chrome;
+pub mod layout;
 
-pub use forms::{ButtonSize, ButtonVariant, FormControl, FormField, form_field, icon_button};
-pub use primitives::{Shape, Tone};
-
-/// 主题的唯一源：中性现代色板（石墨 / 曜），51 键 × 浅/深两套。
-/// 宿主用 `Theme::from_json(envboard_ui::THEME_JSON)` 取用，改色不改代码。
+/// 主题的唯一源：**nsh-longbridge 的默认设计**（`themes/default.json`，由库的
+/// `default_theme_json()` 生成：`neutral` 中性色板 + 库的全部组件令牌）。
+/// 宿主用 `Theme::from_json(envboard_ui::THEME_JSON)` 取用。
+///
+/// 换观感只换这一个文件；本 crate 的代码不含任何色值，换主题不改代码。
 pub const THEME_JSON: &str = include_str!("../themes/default.json");
