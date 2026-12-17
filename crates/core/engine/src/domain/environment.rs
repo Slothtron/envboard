@@ -15,7 +15,6 @@
 //! | `proxy_user` | string \| null | 与 proxy_password **同生共死**；非空不含 `:`/空白/控制字符；≤64 字符 | 停机 |
 //! | `proxy_password` | string \| null | 同上；≤128 字符；**任何错误信息不回显取值** | 停机 |
 //! | `capture` | bool | 抓包开关，默认 false；只控记录（语义见 envboard-events crate 文档） | 热 |
-//! | `capabilities` | string[] | 扩展能力实例**名**的有序引用（数组序 = 执行序）：逐项 trim+小写+白名单，**保序、不排序、不去重**（重复以 `environment.capabilities.<index>` 响亮拒）；每名须在能力账本存在（悬空 = invalid_config）；缺省/null = [] | **热** |
 //!
 //! 错误 field 路径：`environment.<字段>`，列表单项非法用
 //! `environment.insecure_hosts.<index>` / `environment.mitm_hosts.<index>`；
@@ -74,7 +73,6 @@ pub const KNOWN_FIELDS: &[&str] = &[
     "proxy_user",
     "proxy_password",
     "capture",
-    "capabilities",
 ];
 
 /// 只读（迁移）不写的旧字段。
@@ -115,8 +113,6 @@ pub struct Environment {
     proxy_password: Option<String>,
     /// 抓包开关（默认关）。只控记录：关 = 停止记录新请求，不清空已有记录。
     capture: bool,
-    /// 扩展能力实例名的有序引用（数组序 = 执行序；保序不排序，重复在解析时拒）。
-    capabilities: Vec<String>,
 }
 
 impl Environment {
@@ -138,14 +134,7 @@ impl Environment {
             proxy_user: None,
             proxy_password: None,
             capture: false,
-            capabilities: Vec::new(),
         }
-    }
-
-    /// 设置扩展能力实例的有序引用（按名引用账本；顺序即执行序，装配时 seq = 下标）。
-    pub fn with_capabilities(mut self, capabilities: Vec<String>) -> Self {
-        self.capabilities = capabilities;
-        self
     }
 
     /// 设置上游代理绑定（按名引用账本；`None` = 直连）。
@@ -204,11 +193,6 @@ impl Environment {
         self.capture
     }
 
-    /// 扩展能力实例名的有序引用（归一化后保序；引用存在性由管理面裁决）。
-    pub fn capabilities(&self) -> &[String] {
-        &self.capabilities
-    }
-
     /// 代理访问鉴权是否启用。视图/日志**只**能用这个布尔，禁止回显凭据。
     pub fn proxy_auth_enabled(&self) -> bool {
         self.proxy_user.is_some() && self.proxy_password.is_some()
@@ -265,15 +249,6 @@ impl Environment {
         out.insert("proxy_user".into(), nullable(&self.proxy_user));
         out.insert("proxy_password".into(), nullable(&self.proxy_password));
         out.insert("capture".into(), Value::Bool(self.capture));
-        out.insert(
-            "capabilities".into(),
-            Value::Array(
-                self.capabilities
-                    .iter()
-                    .map(|name| Value::String(name.clone()))
-                    .collect(),
-            ),
-        );
         Value::Object(out)
     }
 
@@ -319,7 +294,6 @@ impl Environment {
         let description = parse_description(object.get("description"))?;
         let (proxy_user, proxy_password) = parse_credentials(object)?;
         let capture = parse_capture(object.get("capture"))?;
-        let capabilities = parse_capability_refs(object.get("capabilities"))?;
 
         Ok(Self {
             name,
@@ -332,7 +306,6 @@ impl Environment {
             proxy_user,
             proxy_password,
             capture,
-            capabilities,
         })
     }
 
@@ -378,52 +351,6 @@ fn nullable(value: &Option<String>) -> Value {
         Some(text) => Value::String(text.clone()),
         None => Value::Null,
     }
-}
-
-/// `capabilities` 引用解析：缺省/null = []；否则必须是字符串数组，逐项
-/// trim+小写+白名单后**保序**（禁复用 [`parse_host_list`]：它会去重+排序，
-/// 破坏「数组序 = 执行序」且吞掉重复引用错误）。重复以
-/// `environment.capabilities.<index>`（重复项下标）响亮拒。
-/// 引用是否存在于账本归管理面裁决，domain 不知道账本。
-fn parse_capability_refs(value: Option<&Value>) -> Result<Vec<String>, Error> {
-    let field = format!("{PATH}.capabilities");
-    let Some(value) = value else {
-        return Ok(Vec::new());
-    };
-    if value.is_null() {
-        return Ok(Vec::new());
-    }
-    let array = value.as_array().ok_or_else(|| {
-        Error::invalid_config(
-            &field,
-            format!("capabilities must be an array of capability instance names, got {value}"),
-        )
-    })?;
-    let mut out: Vec<String> = Vec::with_capacity(array.len());
-    for (index, item) in array.iter().enumerate() {
-        let entry_field = format!("{field}.{index}");
-        let raw = item.as_str().ok_or_else(|| {
-            Error::invalid_config(
-                &entry_field,
-                "each capability reference must be a string".to_string(),
-            )
-        })?;
-        let name = raw.trim().to_lowercase();
-        validate_whitelist_name(&name, entry_field.clone(), "capability instance name").map_err(
-            |mut error| {
-                error.field = Some(entry_field.clone());
-                error
-            },
-        )?;
-        if out.contains(&name) {
-            return Err(Error::invalid_config(
-                &entry_field,
-                format!("duplicate capability reference {name:?}: each instance may be bound once"),
-            ));
-        }
-        out.push(name);
-    }
-    Ok(out)
 }
 
 /// `capture` 解析：缺省/null = false；给出则必须是布尔。
@@ -909,58 +836,6 @@ mod tests {
         assert_eq!(cleared.upstream(), None);
         let kept = base.merged(&json!({"description": "x"})).unwrap();
         assert_eq!(kept.upstream(), Some("corp"));
-    }
-
-    #[test]
-    fn capabilities_refs_preserve_order_and_reject_duplicates() {
-        let base = Environment::from_json(&json!({
-            "name": "gray",
-            "listen": {"port": 16600},
-            "capabilities": [" Signer-B ", "signer-a"]
-        }))
-        .unwrap();
-        // 保序不排序：数组序即执行序。
-        assert_eq!(base.capabilities(), ["signer-b", "signer-a"]);
-        assert_eq!(
-            base.to_json()["capabilities"],
-            json!(["signer-b", "signer-a"])
-        );
-        // 缺省恒输出空数组；merged 整体替换、[]=清空、缺席=不动。
-        let bare =
-            Environment::from_json(&json!({"name": "gray", "listen": {"port": 16600}})).unwrap();
-        assert_eq!(bare.to_json()["capabilities"], json!([]));
-        assert_eq!(
-            base.merged(&json!({"capabilities": []}))
-                .unwrap()
-                .capabilities(),
-            [] as [String; 0]
-        );
-        assert_eq!(
-            base.merged(&json!({"description": "x"}))
-                .unwrap()
-                .capabilities(),
-            ["signer-b", "signer-a"]
-        );
-        // 重复（归一化后）以重复项下标响亮拒；非数组/非字符串/坏名同带下标。
-        for (capabilities, expected) in [
-            (
-                json!(["signer-a", "Signer-A"]),
-                "environment.capabilities.1",
-            ),
-            (json!([7]), "environment.capabilities.0"),
-            (json!(["bad/name"]), "environment.capabilities.0"),
-        ] {
-            let error = Environment::from_json(&json!({
-                "name": "gray", "listen": {"port": 16600}, "capabilities": capabilities
-            }))
-            .unwrap_err();
-            assert_eq!(error.field.as_deref(), Some(expected));
-        }
-        let error = Environment::from_json(&json!({
-            "name": "gray", "listen": {"port": 16600}, "capabilities": "signer-a"
-        }))
-        .unwrap_err();
-        assert_eq!(error.field.as_deref(), Some("environment.capabilities"));
     }
 
     #[test]

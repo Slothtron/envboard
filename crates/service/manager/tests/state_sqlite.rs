@@ -33,11 +33,6 @@ fn sample_state() -> PersistedState {
             .unwrap(),
         ],
         proxies: vec![json!({"name": "corp", "host": "127.0.0.1", "port": 8080})],
-        capabilities: vec![json!({
-            "name": "signer-a", "kind": "signer", "anchor": "post_body",
-            "on_error": "fail", "enabled": true, "budget_ms": null,
-            "config": {}, "secrets": {"sk": "sentinel-secret-xyz"}
-        })],
         // desired 的值类型是 engine::domain::Desired（与 protocol 的同名枚举不同源），
         // 经 serde 构造避免在测试里引第二个类型。
         desired: serde_json::from_value(json!({"zeta": "running"})).unwrap(),
@@ -56,7 +51,6 @@ fn round_trip_preserves_entities_order_and_maps() {
     assert_eq!(loaded.environments, state.environments, "实体与顺序");
     assert_eq!(loaded.rules, state.rules);
     assert_eq!(loaded.proxies, state.proxies);
-    assert_eq!(loaded.capabilities, state.capabilities);
     assert_eq!(loaded.desired, state.desired);
     assert_eq!(loaded.auto_port, state.auto_port);
     assert_eq!(loaded.version, state.version);

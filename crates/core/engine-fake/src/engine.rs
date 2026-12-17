@@ -268,7 +268,6 @@ mod tests {
             trajectory: None,
             capture: false,
             capture_budget: 0,
-            capabilities: Vec::new(),
         }
     }
 

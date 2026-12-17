@@ -223,7 +223,6 @@ mod tests {
         for route in [
             Route::Rules,
             Route::Proxies,
-            Route::Capabilities,
             Route::Capture,
             Route::Certificate,
         ] {
@@ -239,7 +238,6 @@ mod tests {
             Route::Instances,
             Route::Rules,
             Route::Proxies,
-            Route::Capabilities,
             Route::Capture,
             Route::Certificate,
         ] {

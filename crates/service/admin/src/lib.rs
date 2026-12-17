@@ -77,15 +77,6 @@
 //! | `proxy_put(body)` | 热 | **put 语义**：同名整条覆盖。port 必须是 JSON 数字；user/password 成对给或都不出现（空串是非法凭据；不鉴权 = 字段缺席，**不是**空串） |
 //! | `proxy_delete(name)` | 热 | 被引用 → 拒绝并点名引用方环境 |
 //!
-//! ## capabilities —— 扩展能力实例账本
-//!
-//! | 方法 | 生效 | 说明 |
-//! |---|---|---|
-//! | `capability_instance_list()` / `capability_instance_get(name)` | — | CapabilityInstanceView（has_secrets 布尔 + references 引用方环境名，恒不带 config/secrets） |
-//! | `capability_instance_put(body)` | 热 | **put 语义**：同名整体覆盖，引用环境换快照；`secrets` 缺席 = 清空凭据 |
-//! | `capability_instance_delete(name)` | 热 | 被引用 → 拒绝并点名引用方环境 |
-//! | `capability_kinds()` | — | 已注册 kind 名单（装配期注入的只读快照；新建实例的下拉依据） |
-//!
 //! ## debug / captures —— 工作区级抓包
 //!
 //! | 方法 | 说明 |
@@ -130,7 +121,6 @@
 //! 包装对象形状是既有形状，统一化重构属破坏性变更。
 
 mod activity;
-mod capabilities;
 mod debug;
 mod environments;
 mod har;

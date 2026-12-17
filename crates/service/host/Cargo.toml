@@ -16,9 +16,6 @@ envboard-manager.workspace = true
 envboard-protocol.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
-# signer kind 的 Capability 实现（async trait 桥）—— 与 engine 同一版本口径，
-# 不新增编译单元：版本已在 workspace.dependencies 且 Cargo.lock 已含。
-async-trait.workspace = true
 
 [dev-dependencies]
 envboard-engine-fake.workspace = true

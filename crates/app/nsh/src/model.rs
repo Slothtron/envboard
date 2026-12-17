@@ -90,7 +90,6 @@ pub enum Route {
     Instances,
     Rules,
     Proxies,
-    Capabilities,
     Capture,
     Certificate,
 }
@@ -99,10 +98,7 @@ impl Route {
     /// 状态条左段与指纹段的分工：环境组四路显示环境计数，
     /// 抓包/证书显示 CA 与指纹（与旧 page==0 / page!=0 分工等价）。
     pub fn is_env_group(self) -> bool {
-        matches!(
-            self,
-            Self::Instances | Self::Rules | Self::Proxies | Self::Capabilities
-        )
+        matches!(self, Self::Instances | Self::Rules | Self::Proxies)
     }
 
     /// 反馈优先级：只有实例路是「读取错误盖过页面错误」，其余五路
@@ -155,8 +151,6 @@ pub struct Env {
     pub listen: String,
     /// 「3 条」/「缺失」/「—」，由 `rules_count` / `rules_missing` 算。
     pub rules: String,
-    /// 绑定的扩展能力实例名（数组序 = 执行序）；环境编辑页的绑定区据此回显。
-    pub capabilities: Vec<String>,
     /// 绑定的规则集原名；目录页据此计算引用关系，编辑表单据此回显。
     pub bound_rules: Option<String>,
     pub rules_missing: bool,
@@ -186,7 +180,6 @@ impl Env {
             port: view.listen.port,
             listen,
             rules,
-            capabilities: view.capabilities,
             bound_rules: view.rules,
             rules_missing: view.rules_missing,
             upstream: view.upstream,
@@ -412,7 +405,6 @@ fn env(name: &str, health: Health, port: u16, rules: &str, rules_missing: bool) 
         port,
         listen: format!("127.0.0.1:{port}"),
         rules: rules.to_owned(),
-        capabilities: Vec::new(),
         bound_rules: None,
         rules_missing,
         upstream: None,
@@ -488,7 +480,6 @@ mod tests {
             },
             rules: None,
             upstream: None,
-            capabilities: Vec::new(),
             insecure_hosts: vec![],
             mitm_hosts: vec![],
             description: String::new(),

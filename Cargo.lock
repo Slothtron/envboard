@@ -667,7 +667,6 @@ dependencies = [
 name = "envboard-host"
 version = "0.5.3"
 dependencies = [
- "async-trait",
  "envboard-admin",
  "envboard-engine",
  "envboard-engine-fake",

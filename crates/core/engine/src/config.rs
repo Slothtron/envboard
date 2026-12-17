@@ -46,14 +46,6 @@ pub struct EngineConfig {
     /// 抓包入队通知（S3）：每入队一条记录回调一次，给同进程读侧做「有新行」的提醒。
     /// None = 不通知（桌面/测试不需要）。
     pub capture_notify: Option<crate::capture::CaptureNotify>,
-    /// 扩展能力工厂注册表（后端注入，同 capture_notify 先例）。不进
-    /// CompiledConfig（快照只留编译产物 pipeline）。
-    pub capability_registry: Arc<crate::pipeline::CapabilityRegistry>,
-    /// 扩展能力实例清单（按数组原序进摘要；enabled=false 不建造）。
-    pub capabilities: Vec<crate::pipeline::CapabilityInstanceSpec>,
-    /// 能力实例缓存（start 先行建、移入 Shared；apply 入口以
-    /// Shared 的缓存覆盖本字段——见 engine::EngineInstance）。
-    pub capability_cache: crate::pipeline::CapabilityCache,
 }
 
 impl Default for EngineConfig {
@@ -70,9 +62,6 @@ impl Default for EngineConfig {
             capture: false,
             capture_budget: 0,
             capture_notify: None,
-            capability_registry: Arc::new(crate::pipeline::CapabilityRegistry::new()),
-            capabilities: Vec::new(),
-            capability_cache: crate::pipeline::new_capability_cache(),
         }
     }
 }
@@ -204,9 +193,6 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         max_buffered_body: usize,
         auth: Option<(&'a str, String)>,
         upstream: Option<HashUpstream<'a>>,
-        // capabilities 只进摘要，与 api::EngineSpec::hashable_json 同构
-        // （同一 CapabilityHashShape）：原序、无 seq 键、明文不进序列化。
-        capabilities: Vec<crate::pipeline::CapabilityHashShape<'a>>,
     }
     let shape = HashShape {
         listen: &config.listen,
@@ -226,7 +212,6 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
                 .as_deref()
                 .map(|password| sha256::hex(password.as_bytes())),
         }),
-        capabilities: crate::pipeline::capability_hash_shapes(&config.capabilities),
     };
     let canonical = serde_json::to_vec(&shape).map_err(|e| {
         Error::new(
@@ -235,17 +220,10 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         )
     })?;
     let config_hash = sha256::hex(&canonical);
-    // 管道在编译末尾组装（纯函数，失败响亮、旧快照保留）：内置三步 +
-    // enabled 扩展实例经 build_from_specs 单次 assemble；未知 kind 整次
-    // 编译失败。HashShape 不含 pipeline 本身，config_hash 口径不变
-    // （capabilities 只以摘要条目进哈希）。
+    // 管道在编译末尾组装（纯函数，失败响亮、旧快照保留）：恒为内置三步。
     let pipeline = Arc::new(
-        crate::pipeline::build_from_specs(
-            &config.capabilities,
-            &config.capability_registry,
-            &config.capability_cache,
-        )
-        .map_err(|reason| Error::new(ErrorCode::InvalidConfig, reason))?,
+        crate::pipeline::assemble(crate::pipeline::layers::builtin_steps())
+            .map_err(|reason| Error::new(ErrorCode::InvalidConfig, reason))?,
     );
 
     Ok(CompiledConfig {

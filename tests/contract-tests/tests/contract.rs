@@ -30,7 +30,6 @@ const CAPABILITIES: &[(&str, &str)] = &[
     ("environment.validate", "environment"),
     ("environment.merge", "merge"),
     ("proxy.validate", "proxy"),
-    ("capability_instance.validate", "capability_instance"),
     ("rules.parse", "rules"),
     ("insecure.hosts", "insecure"),
     ("port.allocate", "ports"),
@@ -203,56 +202,6 @@ fn proxy_validate_matches_the_contract() {
                 assert_fields(&case, &proxy.to_json());
             }
             Err(error) => assert_error(&case, error),
-        }
-    }
-}
-
-/// 哨兵 secret：fixture 驱动断言投影与错误文本都不含它（secrets 只进哨兵
-/// 输入，期望只钉 has_secrets 布尔投影，绝不用真实 secret 当期望值）。
-const SECRET_SENTINEL: &str = "sentinel-secret-xyz";
-
-/// `capability_instance.validate` 驱动（seamDecisions 投影写死）：Ok 时只用
-/// 本地投影 `{name,kind,anchor,on_error,enabled,budget_ms,has_secrets}` 走
-/// `assert_fields`，并断言投影串不含哨兵 secret；Err 走 `assert_error`。
-/// 期望键只能是该投影键子集（外加 ok/code/field 驱动键）。未知 kind 属
-/// 装配面（D16），不在纯校验内。
-#[test]
-fn capability_instance_validate_matches_the_contract() {
-    for case in load_cases("capability_instance") {
-        match envboard_engine::domain::CapabilityInstanceRecord::from_json(&case.input) {
-            Ok(record) => {
-                assert_ne!(
-                    case.expect["ok"],
-                    Value::Bool(false),
-                    "{}: expected failure",
-                    case.path.display()
-                );
-                let projection = json!({
-                    "name": record.name(),
-                    "kind": record.kind(),
-                    "anchor": record.anchor().name(),
-                    "on_error": record.on_error().name(),
-                    "enabled": record.enabled(),
-                    "budget_ms": record.budget_ms(),
-                    "has_secrets": record.has_secrets(),
-                });
-                let rendered = projection.to_string();
-                assert!(
-                    !rendered.contains(SECRET_SENTINEL),
-                    "{}: projection must never carry cleartext secrets: {rendered}",
-                    case.path.display()
-                );
-                assert_fields(&case, &projection);
-            }
-            Err(error) => {
-                assert!(
-                    !error.message.contains(SECRET_SENTINEL),
-                    "{}: secret echoed in error: {}",
-                    case.path.display(),
-                    error.message
-                );
-                assert_error(&case, error);
-            }
         }
     }
 }
@@ -457,7 +406,7 @@ fn fixture_directories_match_the_capability_registry() {
         .map(|(_, dir)| load_cases(dir).len())
         .sum();
     assert_eq!(
-        total, 94,
+        total, 84,
         "契约 fixture 总数变了：请同时更新 README 与 AGENTS.md 里的数字"
     );
 }

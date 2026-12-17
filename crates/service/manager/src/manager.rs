@@ -34,11 +34,11 @@
 //! 契约里"容易实现错"的规则仍然逐条有测试钉住：端口分配矩阵、desired/actual
 //! 解耦、先清理后的 reconcile 顺序、账本唯一真相、凭据不回显。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use envboard_engine::domain::{CapabilityInstanceRecord, Desired, Environment, UpstreamProxy};
+use envboard_engine::domain::{Desired, Environment, UpstreamProxy};
 use envboard_engine::{
     ClockPort, EngineHandle, Error, ErrorCode, InstanceState, LogLevel, LoggerPort, ProxyEngine,
 };
@@ -50,8 +50,6 @@ use crate::events::ControlEventLog;
 use crate::ports::{EventStorePort, FilePort, PortProbe, StateRepo};
 use crate::state::{ManagerConfig, PersistedState, StoredError};
 use envboard_events::ControlEvent;
-
-pub use crate::observability::capabilities_v3;
 
 /// 管理器。状态只有一个写者：进程内由 Mutex 串行化，进程间由 flock 保证。
 pub struct Manager {
@@ -82,10 +80,6 @@ pub struct Manager {
     pub(crate) har_library: crate::har::HarLibrary,
     /// 抓包数据版本（S3）：读侧据它判断「该不该去读一段窗口」。
     pub(crate) capture_watch: Arc<CaptureWatch>,
-    /// 宿主已注册的能力 kind 集合（B9）：装配期经 setter 注入一次，默认空集。
-    /// 只喂 `capability_instance_put` 的前置拒绝——不校验账本载入（手改状态
-    /// 文件里的未知 kind 仍由装配期 D16 整次拒绝，双保险分工见 capabilities 域）。
-    pub(crate) registered_capability_kinds: Mutex<BTreeSet<String>>,
 }
 
 impl Manager {
@@ -114,9 +108,6 @@ impl Manager {
         for raw in &state.proxies {
             UpstreamProxy::from_json(raw)?;
         }
-        for raw in &state.capabilities {
-            CapabilityInstanceRecord::from_json(raw)?;
-        }
         // 悬空引用加载即拒（ADR-6）：删除被引用代理已被挡住、绑定已被校验，
         // 稳态下不该出现；出现只能来自手改状态文件 —— 静默降级会谎报链路。
         for raw in &state.environments {
@@ -132,19 +123,6 @@ impl Manager {
                         environment.name()
                     ),
                 ));
-            }
-            // 悬空能力引用同口径拒启：点名环境与实例名（只验存在性，不验 kind 注册）。
-            for name in environment.capabilities() {
-                if state.capability_instance_entry(name).is_none() {
-                    return Err(Error::invalid_config(
-                        "environment.capabilities",
-                        format!(
-                            "environment {:?} references capability instance {name:?}, which \
-                             is not in the capability ledger",
-                            environment.name()
-                        ),
-                    ));
-                }
             }
         }
         let events = ControlEventLog::open(
@@ -181,34 +159,11 @@ impl Manager {
             debug_target: Mutex::new(None),
             har_library: crate::har::HarLibrary::default(),
             capture_watch,
-            registered_capability_kinds: Mutex::new(BTreeSet::new()),
         };
         for message in manager.reconcile_rules()? {
             manager.logger.log(LogLevel::Info, &message);
         }
         Ok(manager)
-    }
-
-    /// 注入宿主已注册的能力 kind 集合（B9；装配期一次，整体替换）。
-    /// 取 `&self` + 内部集合而非扩 `Manager::new` 签名或 `ManagerConfig`
-    /// 字段：装配链（host 组合根）本就在构造后顺手注入，注册表类型也
-    /// 不因此泄漏进 manager/admin。默认空集 = 任何 kind 的 put 都被前置
-    /// 拒绝，直到宿主注入真实注册表清单为止。
-    pub fn set_registered_capability_kinds(&self, kinds: impl IntoIterator<Item = String>) {
-        *self.registered_capability_kinds.lock().unwrap() =
-            kinds.into_iter().collect::<BTreeSet<_>>();
-    }
-
-    /// 已注册能力 kind 的快照（BTree 序；只读，不回显任何实例数据）。
-    /// 宿主装配期注入的同一份集合：界面据此决定新建能力实例能选哪些 kind，
-    /// 不必直读注册表或 Manager 字段。集合为空 = 尚无可用 kind。
-    pub fn registered_capability_kinds(&self) -> Vec<String> {
-        self.registered_capability_kinds
-            .lock()
-            .unwrap()
-            .iter()
-            .cloned()
-            .collect()
     }
 
     /// 注入事件存储实现（测试用；产品路径是 `infra::RealEventStore`）。

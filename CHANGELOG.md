@@ -7,6 +7,25 @@ envboard 只发一个桌面产物（`envboard.exe`，由 `nsh package` 打成便
 
 ## 未发布
 
+- **移除「能力实例」模块（升级注意：功能下线）**：扩展能力实例（`capability_instance`
+  账本、管理页、环境绑定区、契约字段）整条链路删除。
+  - **移除的原因**：该机制只承载过一种内置 kind —— `signer`（请求头 HMAC-SHA256
+    签名）。它没有第二类使用者，维护成本却横跨 domain / 管线装配 / 账本 /
+    门面 / 契约 / 界面六层，因此按「不留半截」的原则整体下线。
+  - **删掉的东西**：`envboard-engine::domain::capability_instance`（实体校验）、
+    管线里的 `CapabilityInstanceSpec` / `CapabilitySecrets` / `CapabilityFactory` /
+    `CapabilityRegistry` / `CapabilityCache` / `build_from_specs`（`Capability`
+    trait 与其内置三步保留，那是管线基础设施）、manager 的能力账本域与
+    state.db 的 `capabilities` 读写、admin 的六个能力门面方法、host 的
+    `signer` kind 实现与注册表装配、界面「能力实例」页与环境编辑器绑定区、
+    契约里的 10 个 `capability_instance/*` fixture。
+  - **契约变化**：`EnvView` / `EnvCreateReq` / `EnvPatchReq` 不再有
+    `capabilities` 字段；fixture 总数 **94 → 84**。
+  - **升级注意**：旧 `state.db` 的 `capabilities` 表与旧状态 JSON 的
+    `capabilities` 段**不会被读取**（表结构保留，append-only 迁移不改）；
+    环境里残留的 `capabilities` 绑定会在加载时被忽略。已经在用的签名能力
+    随之失效 —— 需要签名的场景请自行在网关或客户端侧处理。
+
 - **换用 nsh-longbridge 官方设计系统（升级注意：整体外观变化）**：界面不再
   维护自建设计系统，改用官方组件库 [nsh-longbridge](https://github.com/longbridge/nsh-longbridge)
   （Apache-2.0，git 依赖钉在 `4b5e446`）。

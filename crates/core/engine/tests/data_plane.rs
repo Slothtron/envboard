@@ -183,39 +183,6 @@ fn is_subsequence(haystack: &[String], needle: &[&str]) -> bool {
     want.is_none()
 }
 
-/// 回显请求头的迷你上游：把收到的头逐行写回正文，供公开装配面
-/// signer 断言签名头真的到达上游（外部视角，不经 crate 内对象）。
-async fn spawn_echo_headers() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        loop {
-            let Ok((mut tcp, _)) = listener.accept().await else {
-                return;
-            };
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(&mut tcp);
-                let Ok(Some(head)) = http::read_head(&mut reader).await else {
-                    return;
-                };
-                let text = head
-                    .headers
-                    .iter()
-                    .map(|(name, value)| format!("{name}: {value}"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
-                    text.len()
-                );
-                let _ = tcp.write_all(response.as_bytes()).await;
-                let _ = tcp.shutdown().await;
-            });
-        }
-    });
-    port
-}
-
 async fn serve_echo<S: AsyncRead + AsyncWrite + Unpin>(mut io: S) {
     let mut reader = BufReader::new(&mut io);
     let Ok(Some(head)) = http::read_head(&mut reader).await else {
@@ -1091,7 +1058,6 @@ async fn capture_records_scheme_by_traffic_form_and_clear_resets_counts() {
         trajectory: None,
         capture: true,
         capture_budget: 0,
-        capabilities: Vec::new(),
     };
     // free_port TOCTOU：端口释放后可能被并行外连临时占用而报 PortConflict，
     // 属装配竞态——换新鲜端口有限重试，其余状态仍响亮失败（同 start_engine）。
@@ -1305,7 +1271,6 @@ async fn event_order_baseline_subsequences_success_and_failure() {
             trajectory: Some(traj),
             capture,
             capture_budget: 0,
-            capabilities: Vec::new(),
         }
     }
     async fn wait_running(backend: &EngineBackend, handle: &envboard_engine::EngineHandle) {
@@ -1522,7 +1487,6 @@ async fn frame_errors_400_413_finalize_and_431_stays_silent() {
         trajectory: Some(traj.clone()),
         capture: false,
         capture_budget: 0,
-        capabilities: Vec::new(),
     };
     let handle = backend.start("frame".into(), spec).await.unwrap();
     for _ in 0..250 {
@@ -1652,7 +1616,6 @@ async fn tunnel_inner_407_carries_challenge_and_finalizes() {
         trajectory: Some(traj.clone()),
         capture: false,
         capture_budget: 0,
-        capabilities: Vec::new(),
     };
     let handle = backend.start("tun407".into(), spec).await.unwrap();
     for _ in 0..250 {
@@ -1753,7 +1716,6 @@ async fn absolute_keepalive_second_request_without_credentials_gets_407_with_cha
         trajectory: Some(traj.clone()),
         capture: false,
         capture_budget: 0,
-        capabilities: Vec::new(),
     };
     let handle = backend.start("keepalive407".into(), spec).await.unwrap();
     for _ in 0..250 {
@@ -1908,7 +1870,6 @@ async fn entry_and_blind_tunnel_407_stay_silent() {
         trajectory: Some(traj.clone()),
         capture: false,
         capture_budget: 0,
-        capabilities: Vec::new(),
     };
     let handle = backend.start("gatesilent".into(), spec).await.unwrap();
     for _ in 0..250 {
@@ -1947,259 +1908,5 @@ async fn entry_and_blind_tunnel_407_stay_silent() {
     );
 
     backend.stop(&handle).await.ok();
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-// ── 双 signer 公开装配面（S2 worked example 的集成侧）──
-// P1 返修后 ctx 能力面读/写为 pub：本文件替身是外部 crate 工厂产物，真写头
-// （签名 = sha256(sk) hex，与 pipeline.rs crate 内替身同口径），并经回显
-// 上游断言两头真实到达上游——只认真引擎经 EngineBackend 的整链。runner
-// 内部面（快照/回滚/enter 等）仍 pub(crate)，外部步不可见、不受影响。
-
-mod signer_face {
-    use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
-
-    use async_trait::async_trait;
-    use envboard_engine::pipeline::{
-        Anchor, Capability, CapabilityFactory, CapabilityInstanceSpec, CapabilitySecrets, Control,
-        Fault, Field, Mode, OnError, RequestCtx, WriteClaim, WriteSet,
-    };
-
-    pub struct HeaderSigner {
-        header: String,
-        policy: OnError,
-        signature: String,
-    }
-
-    #[async_trait]
-    impl Capability for HeaderSigner {
-        fn kind(&self) -> &str {
-            "signer"
-        }
-        fn writes(&self) -> WriteSet {
-            WriteSet::new(vec![WriteClaim::keyed(
-                Field::Header,
-                &self.header,
-                Mode::Replace,
-            )])
-        }
-        fn anchor(&self) -> Anchor {
-            Anchor::PostBody
-        }
-        fn error_policy(&self) -> OnError {
-            self.policy
-        }
-        async fn on_request(&self, ctx: &mut RequestCtx<'_>) -> Result<Control, Fault> {
-            ctx.set_header(&self.header, &self.signature)
-                .map_err(|e| Fault::new(502, e.to_string()))?;
-            Ok(Control::Continue)
-        }
-    }
-
-    pub struct CountingFactory {
-        pub builds: Arc<Mutex<BTreeMap<String, u64>>>,
-    }
-
-    impl CapabilityFactory for CountingFactory {
-        fn build(&self, spec: &CapabilityInstanceSpec) -> Result<Arc<dyn Capability>, String> {
-            *self
-                .builds
-                .lock()
-                .unwrap()
-                .entry(spec.instance.clone())
-                .or_default() += 1;
-            let header = spec
-                .config
-                .get("header")
-                .map(String::as_str)
-                .unwrap_or("x-signature")
-                .to_string();
-            let secret = spec.secrets.get("sk").unwrap_or_default();
-            Ok(Arc::new(HeaderSigner {
-                header,
-                policy: spec.on_error,
-                signature: envboard_engine::sha256::hex(secret.as_bytes()),
-            }))
-        }
-
-        fn required_secrets(&self) -> &'static [&'static str] {
-            &["sk"]
-        }
-    }
-
-    pub fn instance_spec(
-        kind: &str,
-        instance: &str,
-        header: &str,
-        seq: u32,
-        secret: &str,
-    ) -> CapabilityInstanceSpec {
-        CapabilityInstanceSpec {
-            kind: kind.to_string(),
-            instance: instance.to_string(),
-            anchor: Anchor::PostBody,
-            on_error: OnError::Fail,
-            enabled: true,
-            seq,
-            budget_ms: Some(100),
-            config: BTreeMap::from([("header".to_string(), header.to_string())]),
-            secrets: CapabilitySecrets::new(BTreeMap::from([(
-                "sk".to_string(),
-                secret.to_string(),
-            )])),
-        }
-    }
-}
-
-#[tokio::test]
-async fn signer_backend_face_counts_and_unknown_kind_keeps_serving() {
-    use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
-
-    use envboard_engine::pipeline::CapabilityRegistry;
-    use envboard_engine::proxy::Listen;
-    use envboard_engine::{EngineBackend, EngineSpec, InstanceState, ProxyEngine};
-
-    let origin_port = spawn_echo_headers().await;
-    let dir = temp("signer-face");
-    let (ca, _) = SharedCa::load_or_create(&dir).unwrap();
-    let builds = Arc::new(Mutex::new(BTreeMap::<String, u64>::new()));
-    let mut registry = CapabilityRegistry::new();
-    registry
-        .register(
-            "signer",
-            Arc::new(signer_face::CountingFactory {
-                builds: builds.clone(),
-            }),
-        )
-        .unwrap();
-    let backend = EngineBackend::new(CaStore::new(Arc::clone(&ca)))
-        .with_capability_registry(Arc::new(registry));
-    let proxy = free_port().await;
-    let base = EngineSpec {
-        listen: Listen::new(IpAddr::V4(Ipv4Addr::LOCALHOST), proxy),
-        insecure_hosts: Vec::new(),
-        mitm_hosts: Vec::new(),
-        proxy_user: None,
-        proxy_password: None,
-        upstream: None,
-        rules_text: None,
-        rules_source: None,
-        log: None,
-        trajectory: None,
-        capture: false,
-        capture_budget: 0,
-        capabilities: Vec::new(),
-    };
-    let mut spec1 = base.clone();
-    spec1.capabilities = vec![
-        signer_face::instance_spec("signer", "signer-a", "authorization", 0, "sk-a-sentinel"),
-        signer_face::instance_spec("signer", "signer-b", "x-signature", 1, "sk-b-sentinel"),
-    ];
-    let handle = backend
-        .start("signer-face".into(), spec1.clone())
-        .await
-        .unwrap();
-    for _ in 0..250 {
-        if !matches!(backend.report(&handle).state, InstanceState::Starting) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(backend.report(&handle).state, InstanceState::Running);
-    {
-        let builds = builds.lock().unwrap();
-        assert_eq!(builds.get("signer-a"), Some(&1));
-        assert_eq!(builds.get("signer-b"), Some(&1));
-        assert!(!spec1.hashable_json().contains("sk-a-sentinel"));
-    }
-
-    // 只改 a 的 sk：公开面计数同样只重建 a（ptr_eq 证据在 src/backend.rs）。
-    let mut spec2 = spec1.clone();
-    spec2.capabilities[0] =
-        signer_face::instance_spec("signer", "signer-a", "authorization", 0, "sk-a-changed");
-    backend.apply(&handle, spec2.clone()).unwrap();
-    {
-        let builds = builds.lock().unwrap();
-        assert_eq!(builds.get("signer-a"), Some(&2));
-        assert_eq!(builds.get("signer-b"), Some(&1));
-    }
-
-    // 双 signer 真写头：上游回显正文须同时含两头（签名 = sha256(sk) hex），
-    // 且明文 secret 不回显。a 已在上一步换键，故此处断言新签名。
-    {
-        let sig_a = envboard_engine::sha256::hex(b"sk-a-changed");
-        let sig_b = envboard_engine::sha256::hex(b"sk-b-sentinel");
-        let mut socket = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
-        socket
-            .write_all(
-                format!("GET http://127.0.0.1:{origin_port}/x HTTP/1.1\r\nHost: svc.test\r\nConnection: close\r\n\r\n")
-                    .as_bytes(),
-            )
-            .await
-            .unwrap();
-        let mut out = Vec::new();
-        socket.read_to_end(&mut out).await.unwrap();
-        let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(text.starts_with("HTTP/1.1 200"), "{text}");
-        assert!(text.contains(&format!("authorization: {sig_a}")), "{text}");
-        assert!(text.contains(&format!("x-signature: {sig_b}")), "{text}");
-        assert!(
-            !text.contains("sk-a-changed") && !text.contains("sk-b-sentinel"),
-            "{text}"
-        );
-    }
-
-    // 同键 Replace（公开装配面）：两实例同 header + Replace 须整次拒绝并点名双方。
-    {
-        let mut spec_same = spec2.clone();
-        spec_same.capabilities = vec![
-            signer_face::instance_spec("signer", "signer-a", "authorization", 0, "sk-a-changed"),
-            signer_face::instance_spec("signer", "signer-b", "authorization", 1, "sk-b-sentinel"),
-        ];
-        let err = backend
-            .apply(&handle, spec_same)
-            .expect_err("same-key Replace must reject apply");
-        assert_eq!(err.code, envboard_engine::ErrorCode::InvalidConfig);
-        assert!(
-            err.message.contains("signer/signer-a") && err.message.contains("signer/signer-b"),
-            "{}",
-            err.message
-        );
-    }
-
-    // 未知 kind apply 被拒后旧快照继续服务（发一发仍 200）。
-    let mut spec3 = spec2.clone();
-    spec3.capabilities = vec![signer_face::instance_spec(
-        "signer-ghost",
-        "signer-c",
-        "authorization",
-        0,
-        "sk-c-sentinel",
-    )];
-    let err = backend
-        .apply(&handle, spec3)
-        .expect_err("unknown kind must reject apply");
-    assert_eq!(err.code, envboard_engine::ErrorCode::InvalidConfig);
-    assert!(!err.message.contains("sk-c-sentinel"), "{}", err.message);
-
-    let mut socket = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
-    let mut reader = BufReader::new(&mut socket);
-    reader
-        .get_mut()
-        .write_all(
-            format!("GET http://127.0.0.1:{origin_port}/x HTTP/1.1\r\nHost: svc.test\r\nConnection: close\r\n\r\n")
-                .as_bytes(),
-        )
-        .await
-        .unwrap();
-    let head = http::read_head(&mut reader)
-        .await
-        .unwrap()
-        .expect("response head");
-    assert_eq!(head.status(), Some(200), "{}", head.first);
-
-    backend.stop(&handle).await.unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }

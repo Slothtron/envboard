@@ -45,9 +45,6 @@ pub struct EngineSpec {
     pub capture: bool,
     /// 抓包缓冲字节预算（0 = 引擎默认 256 MiB）。
     pub capture_budget: usize,
-    /// 扩展能力实例清单（按环境数组原序；seq 即下标）。只携带数据不携带
-    /// 活对象：工厂建造在 backend compile 时经注册表发生。空 = 无扩展步。
-    pub capabilities: Vec<crate::pipeline::CapabilityInstanceSpec>,
 }
 
 /// 上游二级代理的出向定义：先连它（CONNECT / absolute-URI），再由它转达目标。
@@ -86,9 +83,6 @@ impl EngineSpec {
             secret_digest: Option<String>,
             upstream: Option<UpstreamShape<'a>>,
             rules: Option<&'a str>,
-            // capabilities 只进摘要（config/secret 逐值 sha256 hex），与
-            // 上方 proxy/upstream secret_digest 同构；数组原序、无 seq 键。
-            capabilities: Vec<crate::pipeline::CapabilityHashShape<'a>>,
         }
         let shape = Shape {
             listen: &self.listen,
@@ -109,7 +103,6 @@ impl EngineSpec {
                     .map(|p| sha256::hex(p.as_bytes())),
             }),
             rules: self.rules_text.as_deref(),
-            capabilities: crate::pipeline::capability_hash_shapes(&self.capabilities),
         };
         serde_json::to_string(&shape).unwrap_or_default()
     }
@@ -243,74 +236,5 @@ pub trait ProxyEngine: Send + Sync {
     /// 可重拉"这条契约可以在真进程里被断言。
     fn inject_failed(&self, _env: &str, _reason: &str) -> bool {
         false
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pipeline::{Anchor, CapabilityInstanceSpec, CapabilitySecrets, OnError};
-    use std::collections::BTreeMap;
-
-    fn bare_spec() -> EngineSpec {
-        EngineSpec {
-            listen: Listen::localhost(18099),
-            insecure_hosts: Vec::new(),
-            mitm_hosts: Vec::new(),
-            proxy_user: None,
-            proxy_password: None,
-            upstream: None,
-            rules_text: None,
-            rules_source: None,
-            log: None,
-            trajectory: None,
-            capture: false,
-            capture_budget: 0,
-            capabilities: Vec::new(),
-        }
-    }
-
-    fn cap_spec(instance: &str, secret: &str) -> CapabilityInstanceSpec {
-        CapabilityInstanceSpec {
-            kind: "signer".to_string(),
-            instance: instance.to_string(),
-            anchor: Anchor::PostBody,
-            on_error: OnError::Fail,
-            enabled: true,
-            seq: 0,
-            budget_ms: Some(100),
-            config: BTreeMap::from([("header".to_string(), "authorization".to_string())]),
-            secrets: CapabilitySecrets::new(BTreeMap::from([(
-                "sk".to_string(),
-                secret.to_string(),
-            )])),
-        }
-    }
-
-    /// §7.8 摘要面：明文不进 hashable_json、只改 secret 与数组重排都改回执、
-    /// 空 capabilities 恒输出 []（旧 spec 回执一次性漂移在此钉死）。
-    #[test]
-    fn hashable_json_capabilities_are_digest_only_and_order_sensitive() {
-        let mut bare = bare_spec();
-        assert!(bare.hashable_json().contains("\"capabilities\":[]"));
-
-        bare.capabilities = vec![
-            cap_spec("signer-a", "sentinel-secret-xyz"),
-            cap_spec("signer-b", "two"),
-        ];
-        let json = bare.hashable_json();
-        assert!(!json.contains("sentinel-secret-xyz"), "{json}");
-        assert!(!json.contains("authorization"), "{json}");
-        assert!(json.contains("\"secret_digest\""), "{json}");
-        assert!(json.contains("\"config_digest\""), "{json}");
-        assert!(!json.contains("\"seq\""), "{json}");
-
-        let mut secret_changed = bare.clone();
-        secret_changed.capabilities[0] = cap_spec("signer-a", "sentinel-changed");
-        assert_ne!(secret_changed.hashable_json(), json);
-
-        let mut reordered = bare.clone();
-        reordered.capabilities.reverse();
-        assert_ne!(reordered.hashable_json(), json);
     }
 }

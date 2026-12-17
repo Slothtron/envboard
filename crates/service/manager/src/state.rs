@@ -125,12 +125,6 @@ pub struct PersistedState {
     /// 条目形状 = `UpstreamProxy::to_json` 的结果，加载时由管理器重新校验。
     #[serde(default)]
     pub proxies: Vec<serde_json::Value>,
-    /// 扩展能力实例账本（环境 `capabilities` 按名有序引用）。
-    ///
-    /// `#[serde(default)]`：升级前写的状态文件没有这一段，加载必须成立。
-    /// 条目形状 = `CapabilityInstanceRecord::to_json`，加载时重新校验。
-    #[serde(default)]
-    pub capabilities: Vec<serde_json::Value>,
     #[serde(default)]
     pub desired: BTreeMap<String, Desired>,
     /// 端口是否由管理器**自动分配**。
@@ -152,7 +146,6 @@ impl Default for PersistedState {
             environments: Vec::new(),
             rules: Vec::new(),
             proxies: Vec::new(),
-            capabilities: Vec::new(),
             desired: BTreeMap::new(),
             auto_port: BTreeMap::new(),
             marks: BTreeMap::new(),
@@ -181,13 +174,6 @@ impl PersistedState {
         self.proxies
             .iter()
             .find(|proxy| proxy.get("name").and_then(|name| name.as_str()) == Some(name))
-    }
-
-    /// 账本里找一条扩展能力实例（按 `name` 主键）。
-    pub fn capability_instance_entry(&self, name: &str) -> Option<&serde_json::Value> {
-        self.capabilities
-            .iter()
-            .find(|entry| entry.get("name").and_then(|name| name.as_str()) == Some(name))
     }
 }
 

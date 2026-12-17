@@ -8,15 +8,12 @@ use std::sync::Arc;
 
 use envboard_admin::AdminService;
 use envboard_engine::ca::CaStore;
-use envboard_engine::{
-    CaOutcome, CapabilityRegistry, EngineBackend, Error, ErrorCode, ProxyEngine, SharedCa,
-};
+use envboard_engine::{CaOutcome, EngineBackend, Error, ErrorCode, ProxyEngine, SharedCa};
 use envboard_manager::infra::{RealFiles, SocketPortProbe, StderrLogger, SystemClock};
 use envboard_manager::{Manager, ManagerConfig, SqliteStateRepo, StateRepo};
 
 use crate::ca_control::CaControl;
 use crate::options::HostOptions;
-use crate::signer::SignerFactory;
 
 /// 装配完成的宿主：界面形态拿到它之后只需要 [`Prepared::admin`] 与 [`Prepared::startup`]。
 ///
@@ -62,8 +59,8 @@ impl Prepared {
 /// 用真实进程内引擎装配一个宿主。
 pub fn prepare(options: HostOptions) -> Result<Prepared, Error> {
     let config = options.into_config()?;
-    let (engine, ca, warnings, kinds) = build_engine(&config)?;
-    build_prepared(config, engine, ca, warnings, kinds)
+    let (engine, ca, warnings) = build_engine(&config)?;
+    build_prepared(config, engine, ca, warnings)
 }
 
 /// **测试注入口**：用给定的引擎实现装配一个宿主（共享 CA 不物化）。
@@ -72,20 +69,11 @@ pub fn prepare(options: HostOptions) -> Result<Prepared, Error> {
 /// 而它们要走的正是生产的那条装配路径 —— 复制一遍构造序列就等于测试与实现脱钩。
 pub fn prepare_with(options: HostOptions, engine: Arc<dyn ProxyEngine>) -> Result<Prepared, Error> {
     let config = options.into_config()?;
-    // 测试注入路径无真实注册表：kind 集合空（put 前置拒绝在测试里想验
-    // 放行须先注入——正是 B9 的默认语义）。
-    build_prepared(config, engine, None, Vec::new(), Vec::new())
+    build_prepared(config, engine, None, Vec::new())
 }
 
-/// 引擎装配的产物：引擎句柄 + 共享 CA 公开面 + 装配期警告 + 已注册 kind
-/// 清单（B9：经 `build_prepared` 喂给 Manager 的 put 前置校验；注册表
-/// 类型本身不经 Prepared 泄漏到 admin/nsh）。
-type Assembled = (
-    Arc<dyn ProxyEngine>,
-    Option<CaControl>,
-    Vec<String>,
-    Vec<String>,
-);
+/// 引擎装配的产物：引擎句柄 + 共享 CA 公开面 + 装配期警告。
+type Assembled = (Arc<dyn ProxyEngine>, Option<CaControl>, Vec<String>);
 
 /// v3 引擎构造：进程内纯库引擎，共享 CA 在 confdir 就绪（兼容既有 mitmproxy
 /// 生成的 CA 文件，已装证书的客户端零感知）。
@@ -111,21 +99,8 @@ fn build_engine(config: &ManagerConfig) -> Result<Assembled, Error> {
     // 引擎与界面共用同一份「当前 CA」：重新签发时两边看到的是同一张。
     let store = CaStore::new(ca);
     let control = CaControl::new(store.clone(), config.confdir.clone());
-    // 扩展能力注册表在此唯一装配：signer 已注册（见 signer.rs 模块文档的
-    // 签名算法契约），其余 kind 尚未注册——未知 kind 仍由 `build_from_specs`
-    // 整次响亮拒绝，不静默跳过。注册必须在取 `kinds()` 之前完成，否则
-    // Manager 的 put 前置拒绝集合会漏掉已注册的 kind。
-    // B9：注册表 Arc 化、把 kind 清单随装配产物带给 Manager 做 put 前置
-    // 拒绝（账本层只认 `String` 集合，不认注册表类型）。
-    let mut registry = CapabilityRegistry::new();
-    registry
-        .register(crate::signer::KIND, Arc::new(SignerFactory))
-        .expect("signer kind registration must not conflict at assembly");
-    let registry = Arc::new(registry);
-    let kinds = registry.kinds();
-    debug_assert_eq!(kinds, vec![crate::signer::KIND.to_owned()]);
-    let backend = EngineBackend::new(store).with_capability_registry(registry);
-    Ok((Arc::new(backend), Some(control), warnings, kinds))
+    let backend = EngineBackend::new(store);
+    Ok((Arc::new(backend), Some(control), warnings))
 }
 
 /// 管理器构造（含单实例锁）+ Admin 门面。引擎由此处注入，所以真装配与测试注入
@@ -135,7 +110,6 @@ fn build_prepared(
     engine: Arc<dyn ProxyEngine>,
     ca: Option<CaControl>,
     warnings: Vec<String>,
-    registered_kinds: Vec<String>,
 ) -> Result<Prepared, Error> {
     let state_dir = config.state_dir.clone();
     let ui_prefs_file = config.ui_prefs_file();
@@ -156,8 +130,6 @@ fn build_prepared(
         true,
     )
     .map_err(ownership_conflict)?;
-    // B9：已注册 kind 在 Manager 构造后注入（账本 put 前置拒绝的数据面）。
-    manager.set_registered_capability_kinds(registered_kinds);
     let manager = Arc::new(manager);
     Ok(Prepared {
         state_dir,

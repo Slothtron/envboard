@@ -19,8 +19,8 @@ use envboard_admin::AdminService;
 use envboard_engine::Error;
 use envboard_host::{CaControl, HostOptions, Prepared, StorePresence};
 use envboard_protocol::{
-    CapabilityInstancePutReq, CapabilityInstanceView, CaptureRows, DebugStartReq, EnvCreateReq,
-    EnvPatchReq, EnvView, ProxyPutReq, ProxyView, Record, RulesImportReq, RulesImportResult,
+    CaptureRows, DebugStartReq, EnvCreateReq, EnvPatchReq, EnvView, ProxyPutReq, ProxyView, Record,
+    RulesImportReq, RulesImportResult,
 };
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -214,52 +214,6 @@ pub fn proxy_delete(name: String) -> oneshot::Receiver<Result<(), Error>> {
         Some(admin) => admin.proxy_delete(&name),
         None => Err(Error::internal_error("宿主尚未启动")),
     })
-}
-
-/* ---------------- 扩展能力实例（账本读写；kind 清单只读快照） ---------------- */
-
-pub fn capability_instance_list() -> oneshot::Receiver<Result<Vec<CapabilityInstanceView>, Error>> {
-    let admin = service().map(|s| Arc::clone(&s.admin));
-    off_thread_read(move || match admin {
-        Some(admin) => admin.capability_instance_list(),
-        None => Err(Error::internal_error("宿主尚未启动")),
-    })
-}
-
-pub fn capability_instance_get(
-    name: String,
-) -> oneshot::Receiver<Result<CapabilityInstanceView, Error>> {
-    let admin = service().map(|s| Arc::clone(&s.admin));
-    off_thread_read(move || match admin {
-        Some(admin) => admin.capability_instance_get(&name),
-        None => Err(Error::internal_error("宿主尚未启动")),
-    })
-}
-
-pub fn capability_instance_put(
-    request: CapabilityInstancePutReq,
-) -> oneshot::Receiver<Result<CapabilityInstanceView, Error>> {
-    let admin = service().map(|s| Arc::clone(&s.admin));
-    off_thread(move || match admin {
-        Some(admin) => admin.capability_instance_put(&request),
-        None => Err(Error::internal_error("宿主尚未启动")),
-    })
-}
-
-pub fn capability_instance_delete(name: String) -> oneshot::Receiver<Result<(), Error>> {
-    let admin = service().map(|s| Arc::clone(&s.admin));
-    off_thread(move || match admin {
-        Some(admin) => admin.capability_instance_delete(&name),
-        None => Err(Error::internal_error("宿主尚未启动")),
-    })
-}
-
-/// 已注册 kind 的只读快照（同步读内存集合，引擎线程直调不阻塞）。
-pub fn capability_kinds() -> Result<Vec<String>, Error> {
-    match service() {
-        Some(s) => Ok(s.admin.capability_kinds()),
-        None => Err(Error::internal_error("宿主尚未启动")),
-    }
 }
 
 /* ---------------- 抓包（EB-DESIGN-004：列表读瘦行，详情单独取） ---------------- */

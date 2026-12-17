@@ -53,13 +53,12 @@ fn stress_rows() -> usize {
         .unwrap_or(0)
 }
 
-/// `NG_PAGE=env|instances|rules|proxies|upstream|capabilities|cert|capture`（`env` 为旧口径别名）。
+/// `NG_PAGE=env|instances|rules|proxies|upstream|cert|capture`（`env` 为旧口径别名）。
 /// `NG_CAPTURE=1` 等价于 `NG_PAGE=capture`（抓包基线自己一个开关）。
 fn route_from_env() -> Route {
     match crate::harness_var("NG_PAGE").unwrap_or_default().as_str() {
         "rules" => Route::Rules,
         "proxies" | "upstream" => Route::Proxies,
-        "capabilities" => Route::Capabilities,
         "cert" => Route::Certificate,
         "capture" => Route::Capture,
         _ => Route::Instances,
@@ -186,9 +185,6 @@ pub fn App() -> impl IntoElement {
     let proxies = signal(model::catalog::ProxiesState::Idle);
     let proxy_editor = signal(None::<model::catalog::ProxyEditor>);
     let env_editor = signal(None::<model::form::EnvEditor>);
-    let capabilities = signal(model::catalog::CapabilitiesState::Idle);
-    let capability_editor = signal(None::<model::catalog::CapabilityEditor>);
-    let capability_kinds = signal(model::catalog::CapabilityKindsState::Idle);
     // 主题的初值：`NG_DARK` 优先（golden 的深色用例），否则读用户偏好，
     // 都没有就跟随系统 —— 与桌面形态同一份 `ui.json`、同一套回退。
     let theme = signal(initial_theme(synthetic));
@@ -232,9 +228,6 @@ pub fn App() -> impl IntoElement {
         proxies,
         proxy_editor,
         env_editor,
-        capabilities,
-        capability_editor,
-        capability_kinds,
     };
 
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。
@@ -252,20 +245,6 @@ pub fn App() -> impl IntoElement {
             proxies.set(model::catalog::ProxiesState::Ready(
                 model::catalog::fixture_proxies(),
             ));
-        }
-        if !matches!(
-            capabilities.get_untracked(),
-            model::catalog::CapabilitiesState::Ready(_)
-        ) {
-            capabilities.set(model::catalog::CapabilitiesState::Ready(Vec::new()));
-        }
-        if !matches!(
-            capability_kinds.get_untracked(),
-            model::catalog::CapabilityKindsState::Ready(_)
-        ) {
-            capability_kinds.set(model::catalog::CapabilityKindsState::Ready(vec![
-                "signer".to_owned(),
-            ]));
         }
     }
     if flag("NG_GOLDEN") && !matches!(rules.get_untracked(), model::catalog::RulesState::Ready(_)) {
@@ -420,10 +399,6 @@ pub fn App() -> impl IntoElement {
                                     move || pages::proxies_page(cx),
                                 ))
                                 .child(when(
-                                    move || route.get() == Route::Capabilities,
-                                    move || pages::capabilities_page(cx),
-                                ))
-                                .child(when(
                                     move || route.get() == Route::Capture,
                                     move || pages::capture::page(cx),
                                 ))
@@ -477,11 +452,6 @@ fn modal_host(cx: Ctx) -> Vec<AnyElement> {
         when(
             move || cx.proxy_editor.get().is_some(),
             move || pages::proxy_editor(cx),
-        )
-        .into_element(),
-        when(
-            move || cx.capability_editor.get().is_some(),
-            move || pages::capability_editor(cx),
         )
         .into_element(),
     ]
@@ -690,12 +660,6 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
                 "上游代理",
                 route.get() == Route::Proxies,
                 Box::new(move || actions::go_route(cx, Route::Proxies)),
-            ));
-            children.push(item(
-                IconName::Tag,
-                "能力实例",
-                route.get() == Route::Capabilities,
-                Box::new(move || actions::go_route(cx, Route::Capabilities)),
             ));
             children.push(chrome::vspacer(8.0).into_element());
             children.push(nsh_longbridge::separator().into_element());

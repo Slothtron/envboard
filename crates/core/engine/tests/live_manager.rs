@@ -246,7 +246,6 @@ fn spec(port: u16, rules: Option<&str>, insecure: &[&str]) -> EngineSpec {
         trajectory: None,
         capture: false,
         capture_budget: 0,
-        capabilities: Vec::new(),
     }
 }
 

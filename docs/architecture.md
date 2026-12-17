@@ -35,7 +35,7 @@ crate 文档的「引擎能力矩阵」为准。
 
 依赖单向：`protocol/events ← engine ← manager ← admin ← host ← nsh`。契约不住在
 独立文档里，住在各 crate 的文档注释（rustdoc）与 `tests/contract-tests/fixtures/` 的
-94 个 golden fixture 里。
+84 个 golden fixture 里。
 
 ```
 crates/
@@ -57,7 +57,7 @@ crates/
                      pages（布局）/ shell（标题栏与状态条）/ service（数据面唯一入口）/
                      tray · single_instance · shutdown（托盘 / 单实例 / 退出）
 tests/
-  contract-tests   可执行契约：94 个 fixture 的形状与语义消费
+  contract-tests   可执行契约：84 个 fixture 的形状与语义消费
 mise.toml        本地开发环境：Rust 工具链锁定 + 任务入口
 ```
 

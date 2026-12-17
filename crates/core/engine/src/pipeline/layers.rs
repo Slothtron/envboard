@@ -154,9 +154,7 @@ impl Capability for CaptureStep {
 }
 
 /// 内置三步（seq 定版：hosts-rewrite=0、tls-policy=1、capture=0）。
-/// [`super::build_from_specs`] 已实现：先 `builtin_steps()` 再逐条追加
-/// 扩展步、单次 `assemble`，空注册表不得零步合成的口径在
-/// [`super::assemble`] 语义上钉死。
+/// 由 [`super::assemble`] 单次装配成管道（写集冲突与锚点顺序在那一步定版）。
 pub fn builtin_steps() -> Vec<Step> {
     vec![
         Step::builtin("hosts-rewrite", 0, Arc::new(HostsRewrite)),
