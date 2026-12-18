@@ -22,7 +22,12 @@ use super::certificate::dash;
 /// 设置：只放用户真会改的东西——外观三档、关窗行为、关于。
 /// 一改就落盘（`ui.json`），与桌面形态共用同一份偏好文件。
 pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
-    let close = move || ctx.settings.set(false);
+    let close = move || {
+        ctx.settings.set(false);
+        // 动作关闭（完成）时原生焦点不一定回触发器，显式落回侧栏「设置」项；
+        // Esc 取消走同一条路，与原生恢复目标一致。
+        ctx.settings_ref.focus();
+    };
     let core = service::core_version()
         .map(|(name, version)| format!("{name} {version}"))
         .unwrap_or_else(dash);
@@ -171,7 +176,7 @@ pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
             alert()
                 .variant(AlertVariant::Destructive)
                 .child(alert_title().child("此操作不可撤销"))
-                .child(alert_description().child("删掉的环境不会自己回来。")),
+                .child(alert_description().child("请确认后再继续。")),
         )
     } else {
         content

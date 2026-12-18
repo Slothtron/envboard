@@ -107,6 +107,7 @@ fn toolbar(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> impl Into
         button()
             .variant(ButtonVariant::Default)
             .icon(IconName::Plus)
+            .element_ref(&ctx.new_env_ref)
             .on_press(move |_: &_| actions::new_env(ctx))
             .child("新建环境")
             .into_element(),

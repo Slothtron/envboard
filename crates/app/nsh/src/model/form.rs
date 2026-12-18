@@ -89,7 +89,22 @@ impl EnvDraft {
 
     pub fn is_dirty(&self) -> bool {
         match &self.original {
-            None => true,
+            // 新建草稿以 `new()` 的默认值为基线：什么都没改就关闭不该弹放弃确认。
+            None => {
+                !self.name.is_empty()
+                    || self.listen_host != "127.0.0.1"
+                    || !self.listen_port.is_empty()
+                    || !self.auto_port
+                    || self.rules.is_some()
+                    || self.upstream.is_some()
+                    || !self.description.is_empty()
+                    || !parse_list(&self.insecure_hosts).is_empty()
+                    || !parse_list(&self.mitm_hosts).is_empty()
+                    || self.capture
+                    || !self.proxy_user.is_empty()
+                    || !self.proxy_password.is_empty()
+                    || self.clear_auth
+            }
             Some(original) => {
                 self.name != original.name
                     || self.listen_host != original.listen.host
@@ -256,7 +271,15 @@ impl ProxyDraft {
 
     pub fn is_dirty(&self) -> bool {
         match &self.original {
-            None => true,
+            // 新建草稿与 `new()` 的默认值比较，未编辑关闭不提示放弃。
+            None => {
+                !self.name.is_empty()
+                    || !self.host.is_empty()
+                    || self.port != "8080"
+                    || self.clear_auth
+                    || !self.user.is_empty()
+                    || !self.password.is_empty()
+            }
             Some(original) => {
                 self.host != original.host
                     || self.port != original.port.to_string()
@@ -302,6 +325,7 @@ pub struct RuleDraft {
     pub text: String,
     pub editing: bool,
     pub view_only: bool,
+    original_name: String,
     original_text: String,
 }
 
@@ -312,13 +336,15 @@ impl RuleDraft {
             text: String::new(),
             editing: false,
             view_only: false,
+            original_name: String::new(),
             original_text: String::new(),
         }
     }
 
     pub fn view(name: String, text: String) -> Self {
         Self {
-            name,
+            name: name.clone(),
+            original_name: name,
             original_text: text.clone(),
             text,
             editing: false,
@@ -328,7 +354,8 @@ impl RuleDraft {
 
     pub fn edit(name: String, text: String) -> Self {
         Self {
-            name,
+            name: name.clone(),
+            original_name: name,
             original_text: text.clone(),
             text,
             editing: true,
@@ -337,8 +364,9 @@ impl RuleDraft {
     }
 
     pub fn is_dirty(&self) -> bool {
-        !self.view_only
-            && (!self.editing || self.name.trim() != self.name || self.text != self.original_text)
+        // 导入草稿的基线是空草稿，编辑草稿的基线是读回的名称与规范化正文：
+        // 两种都只比「与基线有没有差」，什么都没改就关闭不弹放弃确认。
+        !self.view_only && (self.name != self.original_name || self.text != self.original_text)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -352,6 +380,7 @@ impl RuleDraft {
     }
 
     pub fn normalized(&mut self, name: String, text: String) {
+        self.original_name = name.clone();
         self.name = name;
         self.text = text.clone();
         self.original_text = text;
@@ -461,6 +490,40 @@ mod tests {
             proxy_auth_enabled: true,
             capture: false,
         }
+    }
+
+    #[test]
+    fn fresh_drafts_are_clean_until_edited() {
+        // 新建草稿以默认值为基线：什么都没改就关闭不该弹放弃确认。
+        assert!(!EnvDraft::new().is_dirty());
+        assert!(!ProxyDraft::new().is_dirty());
+        assert!(!RuleDraft::import().is_dirty());
+
+        let mut env = EnvDraft::new();
+        env.name = "work".to_owned();
+        assert!(env.is_dirty(), "已填的名称仍是改动");
+
+        let mut proxy = ProxyDraft::new();
+        proxy.host = "proxy.example.com".to_owned();
+        assert!(proxy.is_dirty());
+
+        let mut rule = RuleDraft::import();
+        rule.name = "corp".to_owned();
+        assert!(rule.is_dirty());
+        rule.name.clear();
+        assert!(!rule.is_dirty());
+        rule.text = "10.0.0.1 api.example.com".to_owned();
+        assert!(rule.is_dirty());
+    }
+
+    #[test]
+    fn saved_rule_draft_returns_to_clean_baseline() {
+        let mut draft = RuleDraft::import();
+        draft.name = "corp".to_owned();
+        draft.text = "10.0.0.1 api.example.com".to_owned();
+        assert!(draft.is_dirty());
+        draft.normalized("corp".to_owned(), "10.0.0.1 api.example.com\n".to_owned());
+        assert!(!draft.is_dirty(), "保存规范化后草稿应回到干净基线");
     }
 
     #[test]

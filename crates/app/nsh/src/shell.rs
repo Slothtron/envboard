@@ -185,6 +185,12 @@ pub fn App() -> impl IntoElement {
     let proxies = signal(model::catalog::ProxiesState::Idle);
     let proxy_editor = signal(None::<model::catalog::ProxyEditor>);
     let env_editor = signal(None::<model::form::EnvEditor>);
+    // 模态因动作关闭时原生焦点恢复不保证回触发器：这几处触发器各挂一个
+    // 长期引用（壳只建一次，页面重绘不换新）。
+    let new_env_ref = element_ref();
+    let settings_ref = element_ref();
+    let capture_start_ref = element_ref();
+    let capture_stop_ref = element_ref();
     // 主题的初值：`NG_DARK` 优先（golden 的深色用例），否则读用户偏好，
     // 都没有就跟随系统 —— 与桌面形态同一份 `ui.json`、同一套回退。
     let theme = signal(initial_theme(synthetic));
@@ -228,7 +234,27 @@ pub fn App() -> impl IntoElement {
         proxies,
         proxy_editor,
         env_editor,
+        new_env_ref,
+        settings_ref,
+        capture_start_ref,
+        capture_stop_ref,
     };
+
+    // Esc 关闭应用层浮层（环境抽屉；抓包详情在页面内各自登记）。`pass_through`
+    // 让 Esc 继续交给平台：原生模态 dialog 的 `on_cancel` 不被抢走，模态期间
+    // 这里让路。聚焦在触发行的键盘路径下关闭后焦点仍留在那一行。
+    on_key_with(
+        "escape",
+        KeyOptions {
+            pass_through: true,
+            ..Default::default()
+        },
+        move |_| {
+            if !cx.any_modal_open() && cx.drawer.get() {
+                cx.drawer.set(false);
+            }
+        },
+    );
 
     // 落地的外观：偏好是“跟随系统”时交给平台自己判，别在这里猜系统是深是浅。
     set_color_scheme(theme.get().appearance());
@@ -611,9 +637,11 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
 
     // 一个目的地：库的 ghost 按钮（图标 + 文字），选中态用 `selected`。
     // 收起时只留图标 + tooltip。侧栏布局（宽、内边距、右边线）由 chrome 给。
+    // `handle`：需要回焦的项（设置）挂一个 `ElementRef`，其余项不挂。
     let item = move |icon: IconName,
                      label: &'static str,
                      selected: bool,
+                     handle: Option<&ElementRef>,
                      press: Box<dyn Fn() + 'static>| {
         let el = button()
             .variant(ButtonVariant::Ghost)
@@ -629,7 +657,10 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
         } else {
             el.child(label).justify_start()
         };
-        let el = el.into_element();
+        let el = match handle {
+            Some(handle) => el.element_ref(handle).into_element(),
+            None => el.into_element(),
+        };
         if icon_only() {
             tooltip().child(label).child(el).into_element()
         } else {
@@ -647,18 +678,21 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
                 IconName::Activity,
                 "实例",
                 route.get() == Route::Instances,
+                None,
                 Box::new(move || actions::go_route(cx, Route::Instances)),
             ));
             children.push(item(
                 IconName::File,
                 "规则",
                 route.get() == Route::Rules,
+                None,
                 Box::new(move || actions::go_route(cx, Route::Rules)),
             ));
             children.push(item(
                 IconName::Archive,
                 "上游代理",
                 route.get() == Route::Proxies,
+                None,
                 Box::new(move || actions::go_route(cx, Route::Proxies)),
             ));
             children.push(chrome::vspacer(8.0).into_element());
@@ -671,12 +705,14 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
                 IconName::Search,
                 "抓包",
                 route.get() == Route::Capture,
+                None,
                 Box::new(move || actions::go_route(cx, Route::Capture)),
             ));
             children.push(item(
                 IconName::Check,
                 "证书",
                 route.get() == Route::Certificate,
+                None,
                 Box::new(move || actions::go_route(cx, Route::Certificate)),
             ));
             children
@@ -688,6 +724,7 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
         IconName::Settings,
         "设置",
         cx.settings.get(),
+        Some(&cx.settings_ref),
         Box::new(move || cx.settings.set(true)),
     ))
     .child(

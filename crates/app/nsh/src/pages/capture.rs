@@ -220,6 +220,8 @@ struct Cap {
     tab: Signal<usize>,
     /// 上一次读到的数据版本（`service::capture_version`）：轻拍只拿它与当前版本比对。
     seen: Signal<u64>,
+    /// 下一次渲染把焦点落回启停按钮（`toggle_capture` 置位，`effect` 消费）。
+    pending_focus: Signal<bool>,
 }
 
 // ---- 入口 ----------------------------------------------------------------
@@ -253,7 +255,43 @@ pub fn page(ctx: Ctx) -> impl IntoElement {
         detail,
         tab,
         seen: signal(0u64),
+        pending_focus: signal(false),
     };
+
+    // 启停按钮互斥显示（常驻 + 按状态隐藏），切换成功后把焦点落回现在可见的
+    // 那个：`effect` 在绑定更新之后跑，此时新按钮已经挂载、就在原来的位置上，
+    // 键盘用户连按 Enter 不会丢焦点。
+    effect(move || {
+        if !cap_info.pending_focus.get() {
+            return;
+        }
+        let is_running = env_of(cap_info).map(|env| env.capture).unwrap_or(false);
+        untracked(|| {
+            cap_info.pending_focus.set(false);
+            if is_running {
+                cap_info.ctx.capture_stop_ref.focus();
+            } else {
+                cap_info.ctx.capture_start_ref.focus();
+            }
+        });
+    });
+
+    // 抓包详情的 Esc 关闭：与抽屉同一口径（`pass_through` 把 Esc 继续交给原生
+    // 模态 dialog，模态打开时这里让路）。详情从列表行 Enter 打开时焦点留在
+    // 行上，关闭后也不丢触发回退点。
+    on_key_with(
+        "escape",
+        KeyOptions {
+            pass_through: true,
+            ..Default::default()
+        },
+        move |_| {
+            if cap_info.detail.get().is_some() && !cap_info.ctx.any_modal_open() {
+                cap_info.selected.set(None);
+                cap_info.detail.set(None);
+            }
+        },
+    );
 
     if synthetic {
         // golden / 压力口径：不启宿主、不碰真状态目录，行来自 `fixture_rows`。
@@ -529,23 +567,26 @@ fn toolbar(cap: Cap) -> impl IntoElement {
                 ),
         )
         .child(view().flex_1())
-        .child(when(
-            move || !running(),
-            move || {
-                button()
-                    .variant(ButtonVariant::Default)
-                    .size(Size::Sm)
-                    .on_press(move |_: &_| toggle_capture(cap, false))
-                    .child("开启抓包")
-            },
-        ))
-        .child(when(running, move || {
+        // 启停两个按钮都常驻、按状态隐藏（而不是换实例）：引用始终挂在已挂载
+        // 的按钮上，切换后 `pending_focus` 能把焦点落回同一位置（键盘连按不丢焦点）。
+        .child(
+            button()
+                .variant(ButtonVariant::Default)
+                .size(Size::Sm)
+                .element_ref(&cap.ctx.capture_start_ref)
+                .style_when(running, |s| s.hidden())
+                .on_press(move |_: &_| toggle_capture(cap, false))
+                .child("开启抓包"),
+        )
+        .child(
             button()
                 .variant(ButtonVariant::Outline)
                 .size(Size::Sm)
+                .element_ref(&cap.ctx.capture_stop_ref)
+                .style_when(move || !running(), |s| s.hidden())
                 .on_press(move |_: &_| toggle_capture(cap, true))
-                .child("停止抓包")
-        }))
+                .child("停止抓包"),
+        )
         .child(
             button()
                 .variant(ButtonVariant::Ghost)
@@ -574,6 +615,7 @@ fn toggle_capture(cap: Cap, running: bool) {
                 // 文案对齐实现：`Manager::stop_debug` 会顺手 `clear_capture`（缓冲一起清掉、
                 // 代次 +1），所以停完之后表格本来就是空的 —— 原文写「记录保留」是错的。
                 actions::succeed(cap.ctx, "已停止抓包，缓冲已清空");
+                cap.pending_focus.set(true);
             }
             Err(error) => {
                 actions::fail(cap.ctx, error);
@@ -585,6 +627,7 @@ fn toggle_capture(cap: Cap, running: bool) {
         Ok(_) => {
             actions::refresh(cap.ctx);
             actions::succeed(cap.ctx, format!("已在 {name} 开启抓包"));
+            cap.pending_focus.set(true);
             pull(cap);
         }
         Err(error) => {

@@ -68,9 +68,27 @@ pub struct Ctx {
     pub proxy_editor: Signal<Option<ProxyEditor>>,
     /// 新建 / 编辑环境模态；`None` 表示未打开。
     pub env_editor: Signal<Option<EnvEditor>>,
+    /// 「新建环境」触发按钮的引用：模态因动作关闭（保存/取消/放弃）时，
+    /// 原生焦点恢复不一定回到按过的按钮，这里显式把焦点落回触发器。
+    pub new_env_ref: ElementRef,
+    /// 侧栏「设置」触发项的引用：设置框由「完成」或 Esc 关闭时落回该触发器。
+    pub settings_ref: ElementRef,
+    /// 抓包页「开启抓包 / 停止抓包」两个按钮的引用：放进 `Ctx` 随壳只建一次，
+    /// 页面重绘不换新（换了新引用就指不到已挂载的按钮）。
+    pub capture_start_ref: ElementRef,
+    pub capture_stop_ref: ElementRef,
 }
 
 impl Ctx {
+    /// 是否有原生模态对话框开着。Esc 在模态期间归原生 dialog（焦点隔离 +
+    /// `on_cancel`）；抽屉 / 抓包详情这类应用层浮层的 Esc 关闭要先让路。
+    pub fn any_modal_open(&self) -> bool {
+        self.settings.get()
+            || self.confirm.get().is_some()
+            || self.env_editor.get().is_some()
+            || self.rule_editor.get().is_some()
+            || self.proxy_editor.get().is_some()
+    }
     /// 页面行内条与状态条共用同一选择规则；关闭时只清当前可见的那一条。
     /// 页面行内条与状态条共用的唯一出口：判据交给 `feedback.active(route)`，
     /// 页面不再传 `true/false` 猜自己在哪（单级路由后布尔已经不够用）。
@@ -870,6 +888,9 @@ pub fn save_env(cx: Ctx) {
                 Ok(view) => {
                     let name = view.name;
                     cx.env_editor.set(None);
+                    // 新建成功后焦点落回「新建环境」：模态因动作关闭时原生
+                    // 焦点恢复不保证回触发器，这里显式给一次。
+                    cx.new_env_ref.focus();
                     refresh(cx);
                     succeed(cx, format!("环境 {name} 已新建（停止态）"));
                 }
@@ -895,10 +916,14 @@ pub fn close_env(cx: Ctx) {
     if editor.busy {
         return;
     }
+    let was_new = !editor.draft.is_editing();
     if editor.draft.is_dirty() {
         cx.confirm.set(Some(Confirm::discard_env()));
     } else {
         cx.env_editor.set(None);
+        if was_new {
+            cx.new_env_ref.focus();
+        }
     }
 }
 
@@ -1067,7 +1092,16 @@ pub fn run_confirm(cx: Ctx) {
     cx.confirm.set(None);
     match confirm.ask {
         Ask::DeleteEnv(name) => remove(cx, name),
-        Ask::DiscardEnv => cx.env_editor.set(None),
+        Ask::DiscardEnv => {
+            let was_new = cx
+                .env_editor
+                .get()
+                .is_some_and(|editor| !editor.draft.is_editing());
+            cx.env_editor.set(None);
+            if was_new {
+                cx.new_env_ref.focus();
+            }
+        }
         Ask::DeleteRule(name) => delete_rule(cx, name),
         Ask::DiscardRule => cx.rule_editor.set(None),
         Ask::DeleteProxy(name) => delete_proxy(cx, name),

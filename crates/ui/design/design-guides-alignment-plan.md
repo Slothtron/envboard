@@ -419,7 +419,8 @@ reduced motion 开关各一次）；golden 只在动画结束帧比对
 - [x] 阶段 1：片/行语义化 + 行左条删除，role+name 测试通过
   （2026-12-14 交付，见文末阶段 1 交付记录；余 Narrator 读屏走查归阶段 2）
 - [ ] 阶段 2：键盘走查 + Narrator 通过，Accessibility checklist
-  逐项记录
+  逐项记录（代码改动已随 nsh-longbridge 迁移重做，见文末阶段 2
+  交付记录；座席键盘/读屏走查待人工验收时复跑）
 - [ ] 阶段 3：dialog 直引清零、Toast/Skeleton 收编、primary
   逐处评审结论在案；两抽屉迁原生 Sheet（`open` 受控、R-5 注释
   与 AGENTS.md 同步修订）、抽屉走查（开/Esc/点遮罩/回焦）通过
@@ -448,9 +449,7 @@ reduced motion 开关各一次）；golden 只在动画结束帧比对
 6. **gallery 页形态** ✅ harness feature 下的调试页，不进产品路由。
 7. **阶段 2 的 keymap 范围** ✅ 先不扩面，方向键/Esc 主路径通了
    之后按实际使用再议。
-</atem:parameter_degree>
-</atem:invoke>
-</atem:function_calls>80
+
 ## 阶段 1 交付记录（2026-12-14，待人工验收）
 
 四笔代码提交 + 两笔补正，全部在 `feat/nsh-design-guide-alignment`：
@@ -492,3 +491,38 @@ reduced motion 开关各一次）；golden 只在动画结束帧比对
 未动：数据面冒烟（`data_path`）与 IME 按方案不在本阶段触发面
 （未动 dialog 挂载点与输入框尺寸面）；阶段 3 的 Sheet 迁移将在
 那时跑 `data_path`。
+
+## 阶段 2 交付记录（2026-12-18，待人工验收）
+
+本阶段的键盘路径与焦点恢复改动原写在旧自实现 UI 上（`feat/nsh-design-guide-alignment`
+worktree 的未提交改动）。换成 nsh-longbridge 后该 worktree 的 `tokens`/`metrics`/
+`primitives`/`forms` 全部删除，故按库的组件重做，随 `feat/nsh-longbridge-ui`
+一并落地：
+
+- `actions.rs`：新增 `Ctx::any_modal_open()`（设置/确认/三个编辑器中任一开着即为真）；
+  `Ctx` 增四个长期 `ElementRef`（`new_env_ref` / `settings_ref` /
+  `capture_start_ref` / `capture_stop_ref`）——壳只建一次，页面重绘不换引用。
+- `shell.rs`：登记 `escape`（`KeyOptions::pass_through = true`，不让原生 dialog 的
+  Esc 失效），模态打开时让路；关闭环境抽屉。侧栏导航项的构造闭包增 `handle` 参数，
+  只有「设置」挂 `ElementRef`（其余项形状不变）。
+- `actions.rs`：环境编辑器保存（新建分支）/取消/放弃时，若源自「新建」则焦点落回
+  「新建环境」按钮。
+- `dialogs.rs`：设置框「完成」与 Esc 关闭后焦点落回侧栏「设置」项；确认框的
+  不可撤销提示改为通用文案「请确认后再继续。」（原文案误写「删掉的环境不会
+  自己回来」，规则/代理的确认框也共用这一条）。
+- `environment.rs`：「新建环境」按钮挂 `element_ref`；抽屉关闭钮补
+  `accessibility_label("关闭")`（lb 迁移时已带）。
+- `capture.rs`：详情 Esc 关闭（`pass_through`，模态期间让路）；详情关闭钮
+  读屏名「关闭」；启停抓包改为两个常驻按钮按状态 `style_when(hidden)`（不再
+  换实例），切换成功置 `pending_focus`，由 `effect` 在绑定更新后把焦点落到
+  新可见按钮上。踩坑记录：原实现用 `when` 切换按钮实例，`ElementRef.focus()`
+  在实例替换/重挂载时机上不可靠（座席实测焦点退回窗口）；常驻隐藏 + `effect`
+  复测两向都过。
+
+另修一处与阶段 2 无关但同批的缺陷：环境/上游代理/规则的新建草稿 `is_dirty()`
+原先恒为真（`None => true`），空白打开后关闭也会弹「放弃未保存的修改」；
+现改为与 `new()` 默认值（规则为导入空草稿）逐字段比较，并补
+`fresh_drafts_are_clean_until_edited` / `saved_rule_draft_returns_to_clean_baseline`
+两条回归测试。
+
+台架走查（Anode 座席 + UIA）待人工验收时复跑，判定口径同阶段 1 记录。
