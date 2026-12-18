@@ -14,7 +14,7 @@
 
 ## 内置能力
 
-监听、407 门、TLS 策略、共享 CA、协议面是引擎原生快路径；hosts 规则改写（connect
+监听、407 门、TLS 策略、根证书、协议面是引擎原生快路径；hosts 规则改写（connect
 路径直调修订 `resolved_addr`，脏数据 fail-closed 502）与请求终局日志（有界总线投递，
 写失败丢行不阻断流量）是引擎内置步骤，不是可插拔接口。逐项语义以 `envboard-engine`
 crate 文档的「引擎能力矩阵」为准。
@@ -24,7 +24,7 @@ crate 文档的「引擎能力矩阵」为准。
 管理器把归一化环境字段 + 规则账本 rendered 编译成 `EngineSpec`，`ProxyEngine::apply`
 经 **ArcSwap 原子换入**新快照并回执 `config_hash` 与 `epoch`。**失败整套拒绝**：旧快照
 继续服务，管理器留 `invalid_config` 标记，健康视图以 `unhealthy` +
-"configuration rejected, previous snapshot still serving" 呈现。
+"配置被拒绝，旧快照仍在服务" 呈现。
 
 ## 有界日志总线
 
@@ -48,12 +48,12 @@ crates/
     manager          环境 CRUD、端口分配、账本、锁、健康判定、reconcile、规则账本、
                      EngineSpec 编译与热装配
     admin            Admin 管理门面：类型化入口校验 + 用例编排，传输无关
-    host             唯一组合根：引擎装配 + 共享 CA 物化 + 管理器构造（含单实例锁）
-  ui/            设计系统：33 个语义色角色（主题 51 键 × 浅/深 = 18 组件键 + 33 语义键，
-                 其中 32 个 eb-*、selection 按 nsh-base 读取名保留）、
-                 度量、字阶、一组原语、themes/default.json（不依赖业务 crate，守门在 ui/tests/）
+    host             唯一组合根：引擎装配 + 根证书物化 + 管理器构造（含单实例锁）
+  ui/            应用外壳：页骨架、侧栏、状态条、排版常量与语义访问器
+                 （设计系统与主题整体来自官方 nsh-longbridge，
+                 themes/default.json 即库默认主题；不依赖业务 crate）
   app/           交付形态
-    nsh              NSH 0.9.0 原生壳 = 唯一入口与发布物：model（业务语义）/
+    nsh              NSH 0.10.0 原生壳 = 唯一入口与发布物：model（业务语义）/
                      pages（布局）/ shell（标题栏与状态条）/ service（数据面唯一入口）/
                      tray · single_instance · shutdown（托盘 / 单实例 / 退出）
 tests/
@@ -63,7 +63,7 @@ mise.toml        本地开发环境：Rust 工具链锁定 + 任务入口
 
 分层纪律（结构与评审承载，不设机械门禁）：protocol / events 是叶子；engine 的
 domain / rules 是纯逻辑；**引擎装配只住 `crates/service/host`**；**本仓没有命令行
-解析库**（启动方式走环境变量与便携标记）；**GUI 框架只用 NSH 0.9.0**（只许出现在
+解析库**（启动方式走环境变量与便携标记）；**GUI 框架只用 NSH 0.10.0**（只许出现在
 `crates/ui` 与 `crates/app/nsh`）；全部 crate 显式 `publish = false`（发布物是
 二进制，不是 crate）。
 
@@ -71,12 +71,12 @@ domain / rules 是纯逻辑；**引擎装配只住 `crates/service/host`**；**�
 
 - 视图 DTO / 帧 / 游标 / 安全约定 → `envboard-protocol` crate 文档；
 - 错误码表 / 可重试性 / 界面呈现 → `envboard-engine::api::error`（界面翻译唯一
-  定义在 `crates/app/nsh/src/actions.rs`）；
+  定义在 `crates/app/nsh/src/wording.rs`）；
 - 方法语义 / 生效方式 / 传输绑定 → `envboard-admin` crate 文档；
 - 规则语法 BNF / 归一化 / 确定性渲染 → `envboard-engine::rules`；
 - 环境字段不变量 / PATCH 语义 → `envboard-engine::domain::environment`；
 - 事件信封 / 两档存储 / 抓包会话 → `envboard-events`；
-- 能力清单 / 端口 / 生命周期 / 账本 → `envboard-manager`；
+- 环境 / 端口 / 生命周期 / 账本 → `envboard-manager`；
 - 引擎能力矩阵 / 热应用 / CA / 上游代理 → `envboard-engine`。
 
 `cargo doc --workspace --no-deps` 在验证链里：文档必须能编译。

@@ -5,9 +5,9 @@
 #             + engine-fake（引擎测试替身）
 #   service/  编排与组合根：manager（环境生命周期）→ admin（传输无关门面）
 #             → host（唯一组合根，引擎装配只住这里）
-#   ui/       设计系统：33 个语义色角色（主题 51 键 × 浅/深 = 18 组件键 + 33 语义键，
-#             其中 32 个 eb-*、selection 按 nsh-base 读取名保留）、
-#             度量、字阶、一组原语 + 主题 JSON（**不依赖任何业务 crate**，见 ADR-1）
+#   ui/       应用外壳：页骨架、侧栏、状态条与排版常量；设计系统与主题整体来自
+#             官方 nsh-longbridge（默认主题在 crates/ui/themes/default.json），
+#             本仓不再自维护 token 与组件（**不依赖任何业务 crate**）
 #   app/      交付形态：nsh（NSH 0.10.0 原生壳，唯一发布物；进程内直调门面）
 # 依赖方向单向：protocol/events ← engine ← manager ← admin ← host ← nsh；
 # ui 是叶子，app/nsh ← ui（ui 不许反向依赖，也不许依赖 admin/manager）。
@@ -19,7 +19,7 @@ resolver = "3"
 members = ["crates/core/*", "crates/service/*", "crates/app/*", "crates/ui", "tests/*"]
 
 [workspace.package]
-version = "0.5.3"
+version = "0.6.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.98"
@@ -39,9 +39,8 @@ envboard-ui = { path = "crates/ui" }
 # 不引 webview。版本必须钉死：0.x 的小版本签过破坏性变更（Rust 与 TSX 统一命名、
 # `List` / `Dialog` 替换旧别名、0.7 窗口模型 v2）。
 nsh-base = "=0.10.0"
-# `svg`：设计系统的图标原子（crates/ui/src/atoms.rs）走原生 `svg()` 元素，
-# 不开这个 feature 时只剩平台图片回退路径、画不出 SVG 矢量图标（2026-12-11
-# 探针实测）。代价是 resvg 等解析依赖进锁定树。
+# `svg`：官方设计系统库的图标走原生 `svg()` 元素，不开这个 feature 时只剩
+# 平台图片回退路径、画不出 SVG 矢量图标。代价是 resvg 等解析依赖进锁定树。
 nsh-core = { version = "=0.10.0", features = ["svg"] }
 # 官方设计系统库（Apache-2.0）。0.1.x 尚未发 crates.io，只能钉 git rev；
 # 升级是显式动作，不做版本漂移。

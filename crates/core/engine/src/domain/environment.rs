@@ -79,7 +79,7 @@ pub const KNOWN_FIELDS: &[&str] = &[
 ///
 /// 它们**不是**未知字段：升级路径上一定会读到，一律拒绝会让管理器起不来。
 /// 但它们也**永远不会**出现在 `to_json` 的输出里。
-pub const TOMBSTONE_FIELDS: &[&str] = &["options", "proxy_auth"];
+pub const TOMBSTONE_FIELDS: &[&str] = &["options", "proxy_auth", "capabilities"];
 
 /// 契约里的路径前缀 —— 所有 `field` 都从它开始。
 pub const PATH: &str = "environment";
@@ -895,6 +895,20 @@ mod tests {
         }))
         .unwrap_err();
         assert_eq!(error.field.as_deref(), Some("environment.options"));
+    }
+
+    #[test]
+    fn removed_capabilities_binding_is_ignored_on_load() {
+        // 0.5.3 及更早账本的环境 JSON 带 capabilities 段（能力实例绑定）；
+        // 0.6.0 起它是 tombstone：加载时接受并忽略、永不写回——否则任何升过
+        // 级的旧状态目录都会整本加载失败。它再也不会被当成功能读回来。
+        let env = Environment::from_json(&json!({
+            "name": "gray",
+            "listen": {"port": 16600},
+            "capabilities": ["signer-ak"]
+        }))
+        .unwrap();
+        assert!(env.to_json().get("capabilities").is_none());
     }
 
     #[test]

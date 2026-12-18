@@ -47,7 +47,7 @@ workflow 对带预发布段的版本号（`X.Y.Z-preview.N` 等）**直接失败
 3. **发布门禁**：独立 verify job 依次跑 fmt、clippy、check、workspace test、
    contract test 与 rustdoc；任一失败则不构建、不签名、不上传；
 4. build job 在 `windows-2025` 上装 Rust 1.98（与 `rust-toolchain.toml` 一致）、
-   `native-shell/setup-nsh@v1`（`version: 0.9.0`，与依赖里的 NSH 版本一致）、
+   `native-shell/setup-nsh@v1`（`version: 0.10.0`，与依赖里的 NSH 版本一致）、
    Inno Setup 6（缺则 `choco install innosetup`），并 `cargo fetch --locked`；
 5. 在 `crates/app/nsh` 下执行 `nsh package --target windows --app-version <版本>
    --build <run number>`（默认特征，`harness` 探针不进发布物）；
@@ -79,7 +79,7 @@ workflow 对带预发布段的版本号（`X.Y.Z-preview.N` 等）**直接失败
 ```bash
 cargo build -p envboard-nsh --release            # target/release/envboard-nsh.exe
 cargo build -p envboard-nsh --release --features harness   # 验收用（golden / 压测探针）
-cd crates/app/nsh && nsh package --target windows --app-version 0.5.3 --build 1
+cd crates/app/nsh && nsh package --target windows --app-version 0.6.0 --build 1
 ```
 
 ### 离线与锁定口径
@@ -99,7 +99,7 @@ verify job 的 clippy / check / test / doc 仍保持 `--locked --offline`，`Car
 
 也就是说打包阶段不联网、共享依赖版本仍由仓库 `Cargo.lock` 种子钉住，但临时
 workspace 的锁不是提交物（`.nsh/` 已 gitignore），可复现性还依赖钉死的 NSH
-0.9.0（`nsh-*` 依赖 `=0.9.0`）。
+0.10.0（`nsh-*` 依赖 `=0.10.0`）。
 
 ### 打包运行器与 `main.rs` 的差别
 

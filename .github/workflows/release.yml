@@ -95,10 +95,10 @@ jobs:
         with:
           toolchain: 1.98.0
 
-      # 打包器版本与依赖里的 nsh-* 版本必须一致：精确钉 0.9.0，不用 latest 漂移。
+      # 打包器版本与依赖里的 nsh-* 版本必须一致：精确钉 0.10.0，不用 latest 漂移。
       - uses: native-shell/setup-nsh@v1
         with:
-          version: "0.9.0"
+          version: "0.10.0"
 
       - uses: Swatinem/rust-cache@v2
 

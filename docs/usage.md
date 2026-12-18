@@ -55,7 +55,7 @@ CA、主题偏好原样保留，升级即迁移。两版**不要同时运行**�
 
 前置：Windows 10/11 + **Rust 1.98.0**（`rust-toolchain.toml` 钉死）。纯 Rust
 工具链，无 Node / pnpm / tauri-cli。要本地打 `envboard.zip` / `envboard-setup.exe`
-还需 NSH CLI 0.9.0（`nsh package` 的版本见 [building.md](building.md)），
+还需 NSH CLI 0.10.0（`nsh package` 的版本见 [building.md](building.md)），
 `envboard-setup.exe` 另需 Inno Setup 6（未装时只出目录与 zip 并给出警告）。
 
 ```bash
