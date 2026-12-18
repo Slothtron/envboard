@@ -73,10 +73,8 @@ impl Manager {
                         continue;
                     }
                     if let Err(error) = self.stop_locked(env).await {
-                        self.logger.log(
-                            LogLevel::Warn,
-                            &format!("reconcile: cannot stop {env}: {error}"),
-                        );
+                        self.logger
+                            .log(LogLevel::Warn, &format!("对账：无法停止 {env}：{error}"));
                     }
                 }
                 Action::Start => {
@@ -87,10 +85,8 @@ impl Manager {
                     }
                     // 启动失败已记在 marks 里；reconcile 不因单个环境失败而中断。
                     if let Err(error) = self.start_locked(env).await {
-                        self.logger.log(
-                            LogLevel::Warn,
-                            &format!("reconcile: cannot start {env}: {error}"),
-                        );
+                        self.logger
+                            .log(LogLevel::Warn, &format!("对账：无法启动 {env}：{error}"));
                     }
                 }
                 Action::MarkConflict => {
@@ -109,8 +105,7 @@ impl Manager {
                         &Error::new(
                             ErrorCode::PortConflict,
                             format!(
-                                "port {} is in use by another program; release it or \
-                                 re-allocate explicitly (the manager never reassigns silently)",
+                                "端口 {} 被其它程序占用：请释放它，或显式重新分配（管理器不会静默改端口）",
                                 environment.listen().port
                             ),
                         ),

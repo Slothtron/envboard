@@ -126,11 +126,11 @@ impl Body {
         match self.kind {
             Kind::Text | Kind::Absent => None,
             Kind::Binary => Some(format!(
-                "二进制正文 · {} · 只有原文（base64）可复制",
+                "二进制正文 · {} · 只能复制原始字节（base64）",
                 crate::model::capture::format_bytes(self.size)
             )),
             Kind::Omitted => Some(format!(
-                "正文未记录 · {}（超过后端 256 KiB 上限）",
+                "正文未记录 · {}（超过 256 KiB 记录上限）",
                 crate::model::capture::format_bytes(self.size)
             )),
         }

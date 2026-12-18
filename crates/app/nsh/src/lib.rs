@@ -13,6 +13,8 @@ mod pages;
 mod prefs;
 mod service;
 mod shell;
+// 错误码 / 字段路径的中文名：界面文案的唯一翻译点（服务端原文本身已是中文）。
+mod wording;
 // N1（方案 §5.3 单实例）：preflight 是产品行为，不在 harness 后面 —— 发布物也要
 // 拦住第二个写者。
 pub mod single_instance;
@@ -113,8 +115,7 @@ pub fn start_packaged_process() -> Result<(), u8> {
             let line = format!("{} · {}", error.code.as_str(), error.message);
             log::error!("宿主启动失败：{line}");
             // 迁移期旧版 envboard（Tauri 版）占着同一份 state-dir 时收口成人话再退出。
-            if error.code.as_str() == "conflict"
-                && error.message.contains("another envboard process holds")
+            if error.code.as_str() == "conflict" && error.message.contains("状态目录只能有一个写者")
             {
                 single_instance::prompt(&single_instance::lock_held_message(&line));
                 return Err(2);

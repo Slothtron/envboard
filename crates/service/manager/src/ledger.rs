@@ -71,9 +71,9 @@ impl Manager {
         let upstream = environment.upstream().map(|name| {
             let raw = state
                 .proxy_entry(name)
-                .unwrap_or_else(|| panic!("upstream proxy {name:?} vanished from the ledger"));
+                .unwrap_or_else(|| panic!("上游代理 {name:?} 已从账本消失"));
             let proxy = UpstreamProxy::from_json(raw)
-                .unwrap_or_else(|error| panic!("ledger entry {name:?} is invalid: {error}"));
+                .unwrap_or_else(|error| panic!("账本条目 {name:?} 不合法：{error}"));
             UpstreamSpec {
                 host: proxy.host().to_string(),
                 port: proxy.port(),

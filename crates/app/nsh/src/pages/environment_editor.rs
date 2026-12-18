@@ -52,9 +52,15 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                 "新建环境".to_owned()
             };
             let note = if locked {
-                "运行中的环境只能保存热字段；名称、监听与凭据需先停止"
+                "运行中只能改即时生效的字段；名称、监听地址与代理凭据要先停止实例才能改"
             } else {
-                "热字段即时生效；名称、监听与凭据字段保存后需重启实例"
+                "描述、规则集、上游代理、两张域名清单与抓包开关即时生效；名称、监听地址与代理凭据需要重启才生效"
+            };
+            // 凭据占位符：新建时没有「现有配置」可保留，只有编辑态才说得通。
+            let credential_hint = if editing {
+                "留空 = 保留现有凭据"
+            } else {
+                "留空 = 不启用鉴权（用户名与密码要么都填、要么都不填）"
             };
 
             // 字段级错误（F2）：判据在 model 的 name_error/port_error，这里只接线。
@@ -108,7 +114,7 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                             |draft, next| draft.listen_port = next.to_owned(),
                             ctx,
                         ))
-                        .placeholder("1..=65535")
+                        .placeholder("1-65535")
                         .readonly(locked || busy || !auto_port)
                         .accessibility_label("端口"),
                 )
@@ -233,7 +239,7 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                     )
                     .into_element(),
                 field()
-                    .child(field_label().child("insecure_hosts（每行一个完整域名）"))
+                    .child(field_label().child("放宽上游证书校验的域名（每行一个）"))
                     .child(
                         textarea()
                             .value(move || {
@@ -250,12 +256,12 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                                 ctx,
                             ))
                             .placeholder("api.example.com")
-                            .accessibility_label("insecure_hosts"),
+                            .accessibility_label("放宽上游证书校验的域名"),
                     )
-                    .child(field_description().child("精确域名放宽上游校验；不接受通配符"))
+                    .child(field_description().child("只对这些精确域名跳过上游证书校验；不支持通配符，不继承子域"))
                     .into_element(),
                 field()
-                    .child(field_label().child("mitm_hosts（每行一个完整域名）"))
+                    .child(field_label().child("HTTPS 解密白名单（每行一个域名）"))
                     .child(
                         textarea()
                             .value(move || {
@@ -271,12 +277,12 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                                 |draft, next| draft.mitm_hosts = next.to_owned(),
                                 ctx,
                             ))
-                            .placeholder("留空 = 全部解密")
-                            .accessibility_label("mitm_hosts"),
+                            .placeholder("api.example.com")
+                            .accessibility_label("HTTPS 解密白名单"),
                     )
                     .child(
                         field_description()
-                            .child("名单外的 CONNECT 为盲隧道；留空表示解密全部 HTTPS"),
+                            .child("名单外的 HTTPS 只转发不解密（不抓包）；留空 = 全部解密"),
                     )
                     .into_element(),
                 field()
@@ -298,9 +304,12 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                             })
                             .child("记录抓包"),
                     )
+                    .child(field_description().child(
+                        "开启后，走这个环境的请求会出现在「抓包」页；关闭只是停止记录，不清空已有记录",
+                    ))
                     .into_element(),
                 field()
-                    .child(field_label().child("代理用户名"))
+                    .child(field_label().child("访问用户名"))
                     .child(
                         input()
                             .value(move || {
@@ -316,13 +325,13 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                                 |draft, next| draft.proxy_user = next.to_owned(),
                                 ctx,
                             ))
-                            .placeholder("留空 = 保留现有配置")
+                            .placeholder(credential_hint)
                             .readonly(locked || busy)
-                            .accessibility_label("代理用户名"),
+                            .accessibility_label("访问用户名"),
                     )
                     .into_element(),
                 field()
-                    .child(field_label().child("代理密码"))
+                    .child(field_label().child("访问密码"))
                     .child(
                         input()
                             .value(move || {
@@ -338,10 +347,10 @@ pub fn env_editor(ctx: Ctx) -> AnyElement {
                                 |draft, next| draft.proxy_password = next.to_owned(),
                                 ctx,
                             ))
-                            .placeholder("留空 = 保留现有配置")
+                            .placeholder(credential_hint)
                             .masked(true)
                             .readonly(locked || busy)
-                            .accessibility_label("代理密码"),
+                            .accessibility_label("访问密码"),
                     )
                     .into_element(),
                 field()

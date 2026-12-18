@@ -61,8 +61,8 @@ impl StatusFilter {
 
     /// 判据只有这一处：面板计数与行过滤共用它，所以数字与列表永远一致。
     ///
-    /// `error` 短路排在前面：这条记录在状态列写的是 `ERR`，就不能再被 2xx 段收走，
-    /// 否则「点 2xx 看到一行写着 ERR」。
+    /// `error` 短路排在前面：这条记录在状态列写的是「错误」，就不能再被 2xx 段收走，
+    /// 否则「点 2xx 看到一行写着错误」。
     pub fn matches(self, row: &CaptureRow) -> bool {
         if row.error {
             return matches!(self, StatusFilter::All | StatusFilter::Error);
@@ -113,7 +113,7 @@ impl ResFilter {
     pub fn label(self) -> &'static str {
         match self {
             ResFilter::All => "全部类型",
-            ResFilter::Fetch => "Fetch/XHR",
+            ResFilter::Fetch => "接口",
             ResFilter::Doc => "文档",
             ResFilter::Css => "CSS",
             ResFilter::Js => "JS",
@@ -309,10 +309,10 @@ pub fn method_text(row: &CaptureRow) -> &str {
     }
 }
 
-/// 状态列：错误记 `ERR`；还没响应给「—」；其余给状态码。
+/// 状态列：错误记「错误」；还没响应给「—」；其余给状态码。
 pub fn status_text(row: &CaptureRow) -> String {
     if row.error {
-        return "ERR".to_owned();
+        return "错误".to_owned();
     }
     match row.status {
         Some(status) => status.to_string(),
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn cell_texts_say_the_truth() {
-        assert_eq!(status_text(&row(None, true)), "ERR");
+        assert_eq!(status_text(&row(None, true)), "错误");
         assert_eq!(status_text(&row(None, false)), "—");
         assert_eq!(status_text(&row(Some(304), false)), "304");
         assert_eq!(

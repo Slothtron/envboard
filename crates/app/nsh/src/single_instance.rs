@@ -979,7 +979,7 @@ mod imp {
     }
 
     pub fn lock_held_message(detail: &str) -> String {
-        format!("envboard 的 state-dir 已被另一个进程占用：{detail}")
+        format!("envboard 的数据目录已被另一个进程占用：{detail}")
     }
 
     pub fn prompt(message: &str) {

@@ -438,7 +438,7 @@ async fn apply_rejection_keeps_the_old_snapshot_and_marks_the_environment() {
     // 装配被拒：整套拒绝、旧快照继续服务、必须可见（禁止静默降级）。
     harness
         .engine()
-        .set_apply_failure(Some("bad insecure host: *.wildcard"));
+        .set_apply_failure(Some("放宽校验的域名不合法：*.wildcard 含通配符"));
     let updated = harness
         .manager
         .update(
@@ -450,14 +450,14 @@ async fn apply_rejection_keeps_the_old_snapshot_and_marks_the_environment() {
     assert_eq!(updated.health, "unhealthy", "expected unhealthy mark");
     let reason = updated.health_reason.unwrap_or_default();
     assert!(
-        reason.contains("previous snapshot") && reason.contains("wildcard"),
+        reason.contains("旧快照仍在服务") && reason.contains("通配符"),
         "{reason}"
     );
     assert!(
         harness
             .log_lines()
             .iter()
-            .any(|line| line.contains("apply failed, previous snapshot still serving")),
+            .any(|line| line.contains("应用失败，旧快照仍在服务")),
         "{:?}",
         harness.log_lines()
     );
@@ -706,7 +706,7 @@ async fn auto_allocated_port_conflict_retries_once_with_a_new_port() {
         harness
             .log_lines()
             .iter()
-            .any(|line| line.contains("retrying once")),
+            .any(|line| line.contains("换一个端口重试一次")),
         "重试必须留痕: {:?}",
         harness.log_lines()
     );
@@ -929,7 +929,7 @@ async fn update_refuses_identity_changes_while_running_and_applies_them_when_sto
     ] {
         let error = harness.manager.update("beta", &patch).unwrap_err();
         assert_eq!(error.code, ErrorCode::Conflict, "patch: {patch}");
-        assert!(error.message.contains("stop it"), "got: {}", error.message);
+        assert!(error.message.contains("请先停止"), "got: {}", error.message);
     }
     assert_eq!(harness.manager.get("beta").unwrap().name, "beta");
 

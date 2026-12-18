@@ -170,7 +170,7 @@ pub fn refresh(cx: Ctx) {
             cx.feedback.update(|feedback| feedback.clear(Channel::Read));
         }
         Err(error) => {
-            fail_in(cx, Channel::Read, "数据面读取失败", error);
+            fail_in(cx, Channel::Read, "读取环境列表失败", error);
         }
     }
 }
@@ -205,7 +205,10 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, error);
                     }
                     Err(_) => {
-                        fail(cx, Error::internal_error("停止失败：回传通道已断开"));
+                        fail(
+                            cx,
+                            Error::internal_error("停止失败：与代理引擎的连接已断开"),
+                        );
                     }
                 }
                 clear_busy_env(cx, &name2);
@@ -223,7 +226,10 @@ pub fn act(cx: Ctx, name: String, health: Health) {
                         fail(cx, error);
                     }
                     Err(_) => {
-                        fail(cx, Error::internal_error("启动失败：回传通道已断开"));
+                        fail(
+                            cx,
+                            Error::internal_error("启动失败：与代理引擎的连接已断开"),
+                        );
                     }
                 }
                 clear_busy_env(cx, &name2);
@@ -244,7 +250,7 @@ pub fn remove(cx: Ctx, name: String) {
             cx.drawer.set(false);
             cx.selected.set(None);
             refresh(cx);
-            succeed(cx, format!("{name} 已删除"));
+            succeed(cx, format!("环境 {name} 已删除"));
         }
         Err(error) => {
             fail(cx, error);
@@ -354,7 +360,10 @@ pub fn refresh_ca(cx: Ctx) {
             Err(_) => {
                 cx.ca.set(None);
                 cx.ca_missing.set(true);
-                fail_page(cx, Error::internal_error("证书页读取失败：回传通道已断开"));
+                fail_page(
+                    cx,
+                    Error::internal_error("读取证书失败：与代理引擎的连接已断开"),
+                );
             }
         }
     });
@@ -384,7 +393,10 @@ pub fn install_ca(cx: Ctx) {
                 fail(cx, error);
             }
             Err(_) => {
-                fail(cx, Error::internal_error("安装失败：回传通道已断开"));
+                fail(
+                    cx,
+                    Error::internal_error("安装失败：与代理引擎的连接已断开"),
+                );
             }
         }
         cx.ca_busy.set(false);
@@ -413,7 +425,10 @@ pub fn export_har(cx: Ctx, name: String) {
                     fail(cx, error);
                 }
                 Err(_) => {
-                    fail(cx, Error::internal_error("导出失败：回传通道已断开"));
+                    fail(
+                        cx,
+                        Error::internal_error("导出失败：与代理引擎的连接已断开"),
+                    );
                 }
             }
         });
@@ -455,7 +470,10 @@ fn uninstall_ca(cx: Ctx) {
                     fail(cx, error);
                 }
                 Err(_) => {
-                    fail(cx, Error::internal_error("卸载失败：回传通道已断开"));
+                    fail(
+                        cx,
+                        Error::internal_error("卸载失败：与代理引擎的连接已断开"),
+                    );
                 }
             }
         })
@@ -483,7 +501,7 @@ pub fn refresh_rules(cx: Ctx) {
                 fail_page(cx, error);
             }
             Err(_) => {
-                let error = Error::internal_error("规则目录读取失败：回传通道已断开");
+                let error = Error::internal_error("读取规则集失败：与代理引擎的连接已断开");
                 cx.rules.set(RulesState::Failed(error.clone()));
                 fail_page(cx, error);
             }
@@ -518,7 +536,7 @@ pub fn open_rule(cx: Ctx, name: String, editing: bool) {
                 return;
             }
             Ok(Err(error)) => error,
-            Err(_) => Error::internal_error("规则正文读取失败：回传通道已断了"),
+            Err(_) => Error::internal_error("读取规则正文失败：与代理引擎的连接已断开"),
         };
         cx.rule_editor.set(None);
         fail_page(cx, result);
@@ -561,7 +579,10 @@ pub fn save_rule(cx: Ctx) {
                 return;
             }
             Err(_) => {
-                finish_rule_failure(cx, Error::internal_error("规则保存失败：回传通道已断开"));
+                finish_rule_failure(
+                    cx,
+                    Error::internal_error("规则集保存失败：与代理引擎的连接已断开"),
+                );
                 return;
             }
         };
@@ -575,7 +596,7 @@ pub fn save_rule(cx: Ctx) {
             Err(_) => {
                 finish_rule_failure(
                     cx,
-                    Error::internal_error("规则已保存，但正文回读失败：回传通道已断开"),
+                    Error::internal_error("规则集已保存，但正文回读失败：与代理引擎的连接已断开"),
                 );
                 return;
             }
@@ -636,7 +657,7 @@ fn delete_rule(cx: Ctx, name: String) {
             Ok(Ok(())) => {
                 refresh(cx);
                 refresh_rules(cx);
-                succeed(cx, format!("{name} 已删除"));
+                succeed(cx, format!("环境 {name} 已删除"));
             }
             Ok(Err(error)) => {
                 // 真契约是 conflict 且消息点名引用环境；不自动解绑、不伪造 rules_missing。
@@ -644,7 +665,10 @@ fn delete_rule(cx: Ctx, name: String) {
                 fail_page(cx, error);
             }
             Err(_) => {
-                fail_page(cx, Error::internal_error("规则删除失败：回传通道已断开"));
+                fail_page(
+                    cx,
+                    Error::internal_error("规则集删除失败：与代理引擎的连接已断开"),
+                );
             }
         }
     });
@@ -672,7 +696,7 @@ pub fn refresh_proxies(cx: Ctx) {
                 fail_page(cx, error);
             }
             Err(_) => {
-                let error = Error::internal_error("代理目录读取失败：回传通道已断开");
+                let error = Error::internal_error("读取上游代理失败：与代理引擎的连接已断开");
                 cx.proxies.set(ProxiesState::Failed(error.clone()));
                 fail_page(cx, error);
             }
@@ -712,7 +736,7 @@ pub fn open_proxy(cx: Ctx, name: String) {
                 return;
             }
             Ok(Err(error)) => error,
-            Err(_) => Error::internal_error("代理详情读取失败：回传通道已断开"),
+            Err(_) => Error::internal_error("读取上游代理详情失败：与代理引擎的连接已断开"),
         };
         cx.proxy_editor.set(None);
         fail_page(cx, result);
@@ -742,7 +766,9 @@ pub fn save_proxy(cx: Ctx) {
         let result = match service::proxy_put(request).await {
             Ok(Ok(_)) => Ok(name),
             Ok(Err(error)) => Err(error),
-            Err(_) => Err(Error::internal_error("代理保存失败：回传通道已断开")),
+            Err(_) => Err(Error::internal_error(
+                "上游代理保存失败：与代理引擎的连接已断开",
+            )),
         };
         match result {
             Ok(name) => {
@@ -795,7 +821,10 @@ fn delete_proxy(cx: Ctx, name: String) {
                 fail_page(cx, error);
             }
             Err(_) => {
-                fail_page(cx, Error::internal_error("代理删除失败：回传通道已断开"));
+                fail_page(
+                    cx,
+                    Error::internal_error("上游代理删除失败：与代理引擎的连接已断开"),
+                );
             }
         }
     });
@@ -836,7 +865,7 @@ pub fn open_env_editor(cx: Ctx, name: String) {
                 cx.env_editor.set(None);
                 fail_page(
                     cx,
-                    Error::internal_error("环境配置读取失败：回传通道已断开"),
+                    Error::internal_error("读取环境配置失败：与代理引擎的连接已断开"),
                 );
             }
         }
@@ -872,7 +901,10 @@ pub fn save_env(cx: Ctx) {
                     succeed(cx, format!("环境 {name} 已更新"));
                 }
                 Ok(Err(error)) => finish_env_failure(cx, error),
-                Err(_) => finish_env_failure(cx, Error::internal_error("保存失败：回传通道已断开")),
+                Err(_) => finish_env_failure(
+                    cx,
+                    Error::internal_error("保存失败：与代理引擎的连接已断开"),
+                ),
             }
         });
     } else {
@@ -967,8 +999,8 @@ impl Confirm {
             // 文案对齐实现：`Manager::remove` 对「desired=running」或「还有活实例」的环境
             // 直接报 Conflict，**不会**代你停掉（停环境有账本副作用，不该由一次删除顺手做）。
             body: format!(
-                "环境 {name} 的配置与规则绑定会一并从账本里移除。\
-                 正在运行的环境不能直接删除：请先在抽屉里「停止」，再来删除。"
+                "环境 {name} 的配置与规则集绑定会一并删除。\
+                 正在运行的环境不能直接删除：请先在详情里「停止」，再来删除。"
             ),
             irreversible: true,
             confirm_label: "删除".to_owned(),
@@ -980,7 +1012,7 @@ impl Confirm {
             ask: Ask::DiscardEnv,
             title: "放弃未保存的环境修改？".to_owned(),
             note: "不可撤销".to_owned(),
-            body: "当前表单里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            body: "当前表单里的改动尚未保存，关闭后将无法找回。".to_owned(),
             irreversible: true,
             confirm_label: "放弃修改".to_owned(),
         }
@@ -999,7 +1031,7 @@ impl Confirm {
             ask: Ask::DeleteRule(name.to_owned()),
             title: format!("删除规则集 {name}？"),
             note: "不可撤销".to_owned(),
-            body: format!("规则正文会从账本移除；{impact}"),
+            body: format!("规则内容会从库里删除；{impact}"),
             irreversible: true,
             confirm_label: "删除".to_owned(),
         }
@@ -1010,7 +1042,7 @@ impl Confirm {
             ask: Ask::DiscardRule,
             title: "放弃未保存的修改？".to_owned(),
             note: "不可撤销".to_owned(),
-            body: "当前编辑器里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            body: "当前编辑器里的改动尚未保存，关闭后将无法找回。".to_owned(),
             irreversible: true,
             confirm_label: "放弃修改".to_owned(),
         }
@@ -1021,7 +1053,7 @@ impl Confirm {
             "当前没有环境引用它。".to_owned()
         } else {
             format!(
-                "仍有环境引用它：{}。请先解绑后再删除，否则删除会被账本拒绝。",
+                "仍有环境引用它：{}。请先解绑后再删除，否则删除会被拒绝。",
                 references.join("、")
             )
         };
@@ -1029,7 +1061,7 @@ impl Confirm {
             ask: Ask::DeleteProxy(name.to_owned()),
             title: format!("删除上游代理 {name}？"),
             note: "不可撤销".to_owned(),
-            body: format!("代理定义会从账本移除；{impact}"),
+            body: format!("代理定义会从库里删除；{impact}"),
             irreversible: true,
             confirm_label: "删除".to_owned(),
         }
@@ -1040,7 +1072,7 @@ impl Confirm {
             ask: Ask::DiscardProxy,
             title: "放弃未保存的修改？".to_owned(),
             note: "不可撤销".to_owned(),
-            body: "当前代理编辑器里的改动尚未写入账本，关闭后将无法找回。".to_owned(),
+            body: "当前代理编辑器里的改动尚未保存，关闭后将无法找回。".to_owned(),
             irreversible: true,
             confirm_label: "放弃修改".to_owned(),
         }

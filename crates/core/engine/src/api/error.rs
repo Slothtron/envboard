@@ -33,14 +33,20 @@
 //!    自动换端口只允许发生在**新建环境**的启动重试里，且仅一次。
 //! 4. **错误信息必须可行动**：涉及端口的错误给出端口号与"谁占着/怎么释放"。
 //!
-//! ## 界面呈现：错误码 + 原文，翻译只在一处
+//! ## 界面呈现：码与字段名翻译，原文不译
 //!
-//! 界面上每条错误由错误码（core 判定，不翻译不改写）与服务端原文
-//! （`message` + `field`，**不翻译、不截断、不删除**，含唯一可行动细节）组成。
-//! 翻译只有一处实现：`envboard-nsh` 的 `actions.rs::fail`（行内条
-//! `code · message`，状态条更短，轻提示不重复——三层落点里只响两层）。
-//! 界面自判的失败（本地表单校验等）没有服务端回执，只给一句人话，
-//! 不编造码与英文原文。
+//! 界面上每条错误由错误码（core 判定，**机器可读**）、服务端原文
+//! （`message`，**面向用户的中文**，不截断、不删除，含唯一可行动细节）与
+//! 可选字段路径（`field`，点分标识符）组成。
+//!
+//! 分工是固定的：**`message` 在 core 里就用中文写**（这条错误该说什么、给哪个
+//! 端口号、点哪个名字的点，只有判定方知道）；界面只翻两样界面自己的东西 ——
+//! 错误码与字段路径，实现在 `envboard-nsh` 的 `wording` 模块（状态条一行
+//! `中文码 · 原文（中文字段名）`）。界面自判的失败（本地表单校验等）没有服务端
+//! 回执，只给一句人话，不编造码。
+//!
+//! 为什么不在界面按码查表生成整句：那会把「哪个端口被占」「哪条规则还绑着谁」
+//! 这类唯一可行动的细节丢在翻译层之外，用户只剩一句「操作失败」。
 //!
 //! **错误的生命周期**：取数失败的提示在下一次成功取数时消失；**写操作失败
 //! 不会** —— 随后取数成功只说明"读得到"，不能证明刚才那次写成功
@@ -182,13 +188,13 @@ impl Error {
 
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {
-        Error::new(ErrorCode::StoreFailure, format!("io error: {value}"))
+        Error::new(ErrorCode::StoreFailure, format!("I/O 错误：{value}"))
     }
 }
 
 impl From<serde_json::Error> for Error {
     fn from(value: serde_json::Error) -> Self {
-        Error::new(ErrorCode::StoreFailure, format!("json error: {value}"))
+        Error::new(ErrorCode::StoreFailure, format!("JSON 错误：{value}"))
     }
 }
 

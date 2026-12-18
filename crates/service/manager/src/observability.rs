@@ -109,10 +109,9 @@ impl Manager {
         let mut messages = self.maintain_logs();
         match self.reconcile_rules() {
             Ok(repaired) => messages.extend(repaired),
-            Err(error) => self.logger.log(
-                LogLevel::Warn,
-                &format!("rules reconciliation failed: {error}"),
-            ),
+            Err(error) => self
+                .logger
+                .log(LogLevel::Warn, &format!("规则对账失败：{error}")),
         }
         messages
     }

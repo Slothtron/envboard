@@ -81,14 +81,14 @@ impl UpstreamProxy {
         let object = value.as_object().ok_or_else(|| {
             Error::invalid_config(
                 UPSTREAM_PATH,
-                format!("{UPSTREAM_PATH} must be an object, got {value}"),
+                format!("上游代理定义必须是对象，实际收到 {value}"),
             )
         })?;
         for key in object.keys() {
             if !UPSTREAM_KNOWN_FIELDS.contains(&key.as_str()) {
                 return Err(Error::invalid_config(
                     format!("{UPSTREAM_PATH}.{key}"),
-                    format!("unknown field {key:?}: the model has only {UPSTREAM_KNOWN_FIELDS:?}"),
+                    format!("未知字段 {key:?}：只支持 {UPSTREAM_KNOWN_FIELDS:?}"),
                 ));
             }
         }
@@ -104,30 +104,27 @@ impl UpstreamProxy {
         let host = crate::rules::validate_insecure_host(&raw_host).ok_or_else(|| {
             Error::invalid_config(
                 &host_field,
-                format!("{raw_host:?} is not a valid domain name or IP literal"),
+                format!("{raw_host:?} 不是合法的域名或 IP 字面量"),
             )
         })?;
 
         let port_field = format!("{UPSTREAM_PATH}.port");
         let raw_port = object
             .get("port")
-            .ok_or_else(|| Error::invalid_config(&port_field, "port is required".to_string()))?;
+            .ok_or_else(|| Error::invalid_config(&port_field, "缺少端口 port".to_string()))?;
         let number = raw_port.as_u64().ok_or_else(|| {
             Error::invalid_config(
                 &port_field,
-                format!("port must be a positive integer, got {raw_port}"),
+                format!("端口必须是正整数，实际收到 {raw_port}"),
             )
         })?;
         let port = u16::try_from(number).map_err(|_| {
-            Error::invalid_config(
-                &port_field,
-                format!("port {number} is out of range (1..=65535)"),
-            )
+            Error::invalid_config(&port_field, format!("端口 {number} 超出范围（1..=65535）"))
         })?;
         if port < PORT_MIN {
             return Err(Error::invalid_config(
                 &port_field,
-                "port 0 is invalid: an upstream proxy must listen on a real port",
+                "端口不能是 0：上游代理必须监听真实端口",
             ));
         }
 
@@ -162,13 +159,11 @@ fn parse_credentials(
         (Some(user), Some(password)) => Ok((Some(user), Some(password))),
         (Some(_), None) => Err(Error::invalid_config(
             &password_field,
-            "password is required: upstream proxy credentials are all-or-nothing \
-             (no value is echoed back)",
+            "缺少密码：上游代理凭据必须成对出现（不回显取值）",
         )),
         (None, Some(_)) => Err(Error::invalid_config(
             &user_field,
-            "user is required: upstream proxy credentials are all-or-nothing \
-             (no value is echoed back)",
+            "缺少用户名：上游代理凭据必须成对出现（不回显取值）",
         )),
     }
 }
@@ -184,10 +179,7 @@ fn parse_credential_part(
         return Ok(None);
     }
     let text = value.as_str().ok_or_else(|| {
-        Error::invalid_config(
-            field,
-            format!("{label} must be a string or null (no value is echoed back)"),
-        )
+        Error::invalid_config(field, format!("{label} 必须是字符串或 null（不回显取值）"))
     })?;
     let printable = !text.is_empty()
         && text
@@ -196,16 +188,13 @@ fn parse_credential_part(
     if !printable {
         return Err(Error::invalid_config(
             field,
-            format!(
-                "{label} must be non-empty and contain no ':', whitespace or control \
-                 characters (no value is echoed back)"
-            ),
+            format!("{label} 不能为空，且不能含 ':'、空白或控制字符（不回显取值）"),
         ));
     }
     if text.chars().count() > max_chars {
         return Err(Error::invalid_config(
             field,
-            format!("{label} is longer than {max_chars} characters"),
+            format!("{label} 超过 {max_chars} 个字符"),
         ));
     }
     Ok(Some(text.to_string()))
@@ -220,13 +209,13 @@ fn require_string(
         Some(serde_json::Value::String(value)) => Ok(value.clone()),
         Some(other) => Err(Error::invalid_config(
             field,
-            format!("{key} must be a string, got {other}"),
+            format!("{key} 必须是字符串，实际收到 {other}"),
         )),
-        None => Err(Error::invalid_config(field, format!("{key} is required"))),
+        None => Err(Error::invalid_config(field, format!("缺少必填字段 {key}"))),
     }
 }
 
-/// 名字白名单的报错文案在环境侧写死了 "upstream name"；实体侧借道路径重定向到
+/// 名字白名单的报错文案在环境侧写死了 "上游代理名"；实体侧借道路径重定向到
 /// `proxy.name`，其余语义不变。
 fn retitle(mut error: Error, field: &str) -> Error {
     error.field = Some(field.to_string());

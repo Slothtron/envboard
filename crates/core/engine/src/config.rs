@@ -138,7 +138,7 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
             if user.is_empty() {
                 return Err(Error::new(
                     ErrorCode::InvalidConfig,
-                    "proxy_user: empty user name is not a credential".to_string(),
+                    "proxy_user：空用户名不是凭据".to_string(),
                 ));
             }
             Some((user.clone(), password.clone().into_bytes()))
@@ -146,13 +146,13 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
         (Some(_), None) => {
             return Err(Error::new(
                 ErrorCode::InvalidConfig,
-                "proxy_user is set without proxy_password: credentials come in pairs".to_string(),
+                "只设了 proxy_user 没设 proxy_password：凭据必须成对出现".to_string(),
             ));
         }
         (None, Some(_)) => {
             return Err(Error::new(
                 ErrorCode::InvalidConfig,
-                "proxy_password is set without proxy_user: credentials come in pairs".to_string(),
+                "只设了 proxy_password 没设 proxy_user：凭据必须成对出现".to_string(),
             ));
         }
     };
@@ -163,7 +163,7 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
     if max_buffered_body == 0 {
         return Err(Error::new(
             ErrorCode::InvalidConfig,
-            "max_buffered_body must be positive; drop-to-zero buffering is not a mode".to_string(),
+            "max_buffered_body 必须为正数：没有「缓冲降到 0」这种模式".to_string(),
         ));
     }
     // 上游代理凭据成对（管理面已校验，这里防御第二道）。
@@ -172,9 +172,7 @@ pub fn compile(config: &EngineConfig) -> Result<CompiledConfig, Error> {
     {
         return Err(Error::new(
             ErrorCode::InvalidConfig,
-            "upstream proxy credentials come in pairs: user and password must be \
-             set or absent together"
-                .to_string(),
+            "上游代理凭据必须成对出现：用户名与密码要么都给，要么都不给".to_string(),
         ));
     }
     #[derive(Serialize)]

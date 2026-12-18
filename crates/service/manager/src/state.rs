@@ -295,13 +295,13 @@ impl ManagerConfig {
         if min == 0 || min > max {
             return Err(Error::invalid_config(
                 "port_range",
-                format!("port_range {min}-{max} is invalid"),
+                format!("端口区间 {min}-{max} 不合法"),
             ));
         }
         if self.max_attempts == 0 {
             return Err(Error::invalid_config(
                 "max_attempts",
-                "max_attempts must be >= 1",
+                "max_attempts 必须不小于 1",
             ));
         }
         // 轮转上限要么关掉（0），要么大到能放下一次崩溃现场；太小的值会让日志
@@ -310,7 +310,7 @@ impl ManagerConfig {
             return Err(Error::invalid_config(
                 "max_log_bytes",
                 format!(
-                    "max_log_bytes must be 0 (no rotation) or >= {MIN_MAX_LOG_BYTES}, got {}",
+                    "max_log_bytes 必须是 0（不轮转）或不小于 {MIN_MAX_LOG_BYTES}，实际为 {}",
                     self.max_log_bytes
                 ),
             ));
@@ -353,8 +353,7 @@ impl InstanceLock {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 format!(
-                    "another envboard process holds {} ({error}); \
-                     state must have exactly one writer",
+                    "另一个 envboard 进程占用了 {} （{error}）：状态目录只能有一个写者",
                     path.display()
                 ),
             ));
@@ -386,14 +385,14 @@ impl crate::ports::StateRepo for JsonFileStateRepo {
         let state: PersistedState = serde_json::from_str(&raw).map_err(|error| {
             Error::new(
                 ErrorCode::StoreFailure,
-                format!("{} is not a valid state file: {error}", self.path.display()),
+                format!("{} 不是合法的状态文件：{error}", self.path.display()),
             )
         })?;
         if state.version > STATE_VERSION {
             return Err(Error::new(
                 ErrorCode::StoreFailure,
                 format!(
-                    "state file version {} is newer than supported version {STATE_VERSION}",
+                    "状态文件版本 {} 比支持版本 {STATE_VERSION} 更新",
                     state.version
                 ),
             ));

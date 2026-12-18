@@ -55,7 +55,7 @@ fn main() -> impl std::process::Termination {
                 // 而是旧版 envboard（Tauri 版）还占着同一份 state-dir —— 它用另一条
                 // 管道名，preflight 看不见，这里收口成人话再退出。
                 if error.code.as_str() == "conflict"
-                    && error.message.contains("another envboard process holds")
+                    && error.message.contains("状态目录只能有一个写者")
                 {
                     envboard_nsh::single_instance::prompt(
                         &envboard_nsh::single_instance::lock_held_message(&line),

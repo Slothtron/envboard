@@ -93,7 +93,7 @@ impl Manager {
         if !self.is_live(env) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("environment {env:?} is not running; start it before debugging"),
+                format!("环境 {env:?} 没有在运行：请先启动再调试"),
             ));
         }
         let previous = self.debug_target.lock().unwrap().clone();
@@ -116,7 +116,7 @@ impl Manager {
         self.debug_view().ok_or_else(|| {
             Error::new(
                 ErrorCode::InternalError,
-                "debug session vanished immediately".to_string(),
+                "调试会话刚建立就消失了".to_string(),
             )
         })
     }

@@ -44,15 +44,13 @@ impl HarLibrary {
         if sessions.len() >= MAX_SESSIONS {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!(
-                    "har library is full ({MAX_SESSIONS} sessions); delete one before importing"
-                ),
+                format!("HAR 库已满（{MAX_SESSIONS} 个会话）：请先删除一个再导入"),
             ));
         }
         if sessions.iter().map(|s| s.bytes).sum::<usize>() + session.bytes > MAX_TOTAL_BYTES {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("har library exceeds {MAX_TOTAL_BYTES} bytes; delete a session first"),
+                format!("HAR 库超过 {MAX_TOTAL_BYTES} 字节：请先删除一个会话"),
             ));
         }
         let view = session_view(&session, session.entries.len());
@@ -103,14 +101,15 @@ fn session_view(session: &ImportedSession, limit: usize) -> Value {
 /// HAR 1.2 → envboard 抓包记录形状。畸形输入响亮拒绝（invalid_config 附路径）。
 pub fn parse_session(id: u64, name: &str, body: &Value) -> Result<ImportedSession, Error> {
     const PATH: &str = "har";
-    let log = body.get("log").and_then(Value::as_object).ok_or_else(|| {
-        Error::invalid_config(PATH, "body must be a HAR object with a \"log\" key")
-    })?;
+    let log = body
+        .get("log")
+        .and_then(Value::as_object)
+        .ok_or_else(|| Error::invalid_config(PATH, "正文必须是带 \"log\" 键的 HAR 对象"))?;
     let entries = log
         .get("entries")
         .and_then(Value::as_array)
         .ok_or_else(|| {
-            Error::invalid_config(format!("{PATH}.log.entries"), "entries must be an array")
+            Error::invalid_config(format!("{PATH}.log.entries"), "entries 必须是数组")
         })?;
 
     let mut records = Vec::with_capacity(entries.len());
@@ -120,7 +119,7 @@ pub fn parse_session(id: u64, name: &str, body: &Value) -> Result<ImportedSessio
         let request = entry
             .get("request")
             .and_then(Value::as_object)
-            .ok_or_else(|| Error::invalid_config(&field, "entry.request is required"))?;
+            .ok_or_else(|| Error::invalid_config(&field, "缺少 entry.request"))?;
         let response = entry.get("response").and_then(Value::as_object);
         let method = request
             .get("method")

@@ -30,10 +30,7 @@ impl Manager {
     /// 新建环境并持久化为 desired=stopped，不启动实例。listen.port 缺省时自动分配。
     pub fn create(&self, input: &Value) -> Result<EnvView, Error> {
         let object = input.as_object().cloned().ok_or_else(|| {
-            Error::invalid_config(
-                envboard_engine::domain::PATH,
-                "environment must be an object",
-            )
+            Error::invalid_config(envboard_engine::domain::PATH, "环境必须是对象")
         })?;
 
         let given_name = object
@@ -48,7 +45,7 @@ impl Manager {
             if state.find(&name).is_some() {
                 return Err(Error::new(
                     ErrorCode::Conflict,
-                    format!("environment {name:?} already exists"),
+                    format!("环境 {name:?} 已存在"),
                 ));
             }
         }
@@ -75,7 +72,7 @@ impl Manager {
                 if state.find(&name).is_some() {
                     return Err(Error::new(
                         ErrorCode::Conflict,
-                        format!("environment {name:?} already exists"),
+                        format!("环境 {name:?} 已存在"),
                     ));
                 }
                 let mut object = object;
@@ -148,7 +145,7 @@ impl Manager {
                 self.logger.log(
                     LogLevel::Warn,
                     &format!(
-                        "{name}: port {} was taken between allocation and bind; retrying once with a new port",
+                        "{name}：端口 {} 在分配到绑定之间被占用；换一个端口重试一次",
                         environment.listen().port
                     ),
                 );
@@ -250,14 +247,14 @@ impl Manager {
             if state.desired_of(name) == Desired::Running {
                 return Err(Error::new(
                     ErrorCode::Conflict,
-                    format!("environment {name:?} is desired-running; stop it before removing"),
+                    format!("环境 {name:?} 的期望状态是运行中：请先停止再删除"),
                 ));
             }
         }
         if self.handles.lock().unwrap().contains_key(name) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("environment {name:?} still has a live instance; stop it first"),
+                format!("环境 {name:?} 仍有存活实例：请先停止"),
             ));
         }
 
@@ -324,10 +321,7 @@ impl Manager {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 format!(
-                    "environment {name:?} is running; stop it before changing its name, listen \
-                     address, proxy_user or proxy_password. Description, insecure_hosts, the \
-                     rules binding, the upstream proxy binding and the capabilities binding \
-                     are hot and can be changed while running."
+                    "环境 {name:?} 正在运行：改名、改监听地址或改代理凭据之前请先停止它。描述、insecure_hosts、规则集绑定与上游代理绑定都是热字段，运行中即可修改。"
                 ),
             ));
         }
@@ -381,7 +375,7 @@ impl Manager {
                 if merged.name() != environment.name() && state.find(merged.name()).is_some() {
                     return Err(Error::new(
                         ErrorCode::Conflict,
-                        format!("environment {:?} already exists", merged.name()),
+                        format!("环境 {:?} 已存在", merged.name()),
                     ));
                 }
                 self.require_known_rules(state, &merged)?;
@@ -437,7 +431,7 @@ impl Manager {
         if self.is_live(name) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("environment {name:?} is running; stop it before re-allocating its port"),
+                format!("环境 {name:?} 正在运行：重新分配端口之前请先停止它"),
             ));
         }
         let host = environment.listen().host;
@@ -469,9 +463,7 @@ impl Manager {
         )?;
         self.logger.log(
             LogLevel::Info,
-            &format!(
-                "{name}: port re-allocated to {port} — update your client proxy config accordingly"
-            ),
+            &format!("{name}：端口已重新分配为 {port} —— 请相应更新客户端代理配置"),
         );
         let state = self.state.lock().unwrap();
         self.view_of(&state, &raw)
@@ -522,14 +514,14 @@ impl Manager {
                     let _ = self.engine.stop(&handle).await;
                     return Err(Error::new(
                         ErrorCode::PortConflict,
-                        format!("listen port {port} is already in use"),
+                        format!("监听端口 {port} 已被占用"),
                     ));
                 }
                 InstanceState::Failed { reason } => {
                     let _ = self.engine.stop(&handle).await;
                     return Err(Error::new(
                         ErrorCode::InternalError,
-                        format!("engine failed at startup: {reason}"),
+                        format!("引擎启动失败：{reason}"),
                     ));
                 }
                 _ => return Ok(handle),
@@ -564,7 +556,10 @@ impl Manager {
         if let Some(error) = retried {
             self.logger.log(
                 LogLevel::Warn,
-                &format!("{name}: started after retrying a port conflict ({}); client config must be updated", error.message),
+                &format!(
+                    "{name}：端口冲突后重试启动成功（{}）；客户端配置需要更新",
+                    error.message
+                ),
             );
         }
         Ok(())
@@ -596,7 +591,7 @@ impl Manager {
         )?;
         self.logger.log(
             LogLevel::Info,
-            &format!("{name}: re-allocated port {}", updated.listen().port),
+            &format!("{name}：已重新分配端口 {}", updated.listen().port),
         );
         self.launch(&name, &updated).await
     }
@@ -642,10 +637,7 @@ impl Manager {
         }
         Err(Error::invalid_config(
             "environment.upstream",
-            format!(
-                "upstream proxy {name:?} is not in the proxy ledger; create it first \
-                 (a binding to a missing proxy would silently connect direct)"
-            ),
+            format!("上游代理 {name:?} 不在代理账本里：请先创建（绑定不存在的代理会静默直连）"),
         ))
     }
 }
@@ -668,6 +660,6 @@ fn replace_environment_by(
     }
     Err(Error::new(
         ErrorCode::NotFound,
-        format!("environment {old_name:?} does not exist"),
+        format!("环境 {old_name:?} 不存在"),
     ))
 }

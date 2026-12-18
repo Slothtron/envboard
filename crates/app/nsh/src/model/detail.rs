@@ -181,7 +181,7 @@ impl Detail {
 
     pub fn status_text(&self) -> String {
         if self.inner.error.is_some() {
-            return "ERR".to_owned();
+            return "错误".to_owned();
         }
         match self.inner.status {
             Some(status) => status.to_string(),
@@ -288,7 +288,7 @@ mod tests {
         assert!(d.request_headers().is_empty());
         assert_eq!(d.time_text(), "—");
         assert_eq!(d.url(), "https://");
-        // error 非 none 时状态列写 ERR，哪怕有状态码
+        // error 非 none 时状态列写「错误」，哪怕有状态码
         let d = Detail::from_record(&Record {
             request_id: 2,
             request: RecordRequest {
@@ -306,7 +306,7 @@ mod tests {
             )),
             ..Record::default()
         });
-        assert_eq!(d.status_text(), "ERR");
+        assert_eq!(d.status_text(), "错误");
         assert_eq!(d.status_tone(), BadgeVariant::Destructive);
         assert_eq!(d.error(), Some("connection reset"));
     }

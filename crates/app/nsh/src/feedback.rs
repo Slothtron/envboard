@@ -24,13 +24,11 @@ pub struct Notice {
 }
 
 impl Notice {
-    /// 状态条用的一行：保持既有无字段错误的 `code · message`，字段错误附路径。
+    /// 状态条用的一行：`中文错误码 · 服务端原文（中文字段名）`。
+    ///
+    /// 原文不截断、不改写：它就是契约里那句"含唯一可行动细节"的话。
     pub fn line(&self) -> String {
-        let head = format!("{} · {}", self.error.code.as_str(), self.error.message);
-        match &self.error.field {
-            Some(field) => format!("{head}（{field}）"),
-            None => head,
-        }
+        crate::wording::error_line(&self.error)
     }
 }
 
@@ -191,10 +189,8 @@ mod tests {
             notice.error.field.as_deref(),
             Some("environment.listen.port")
         );
-        assert_eq!(
-            notice.line(),
-            "internal_error · boom（environment.listen.port）"
-        );
+        // 错误信封本身不变（码、原文、字段路径都在）；只有 `line()` 是中文。
+        assert_eq!(notice.line(), "内部错误 · boom（端口）");
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub fn render_rules(entries: &BTreeMap<String, String>, source: &str) -> Result<
             return Err(Error::at(
                 ErrorCode::InvalidConfig,
                 ENTRIES_FIELD,
-                format!("two entries normalize to the same host {host:?}; refusing to pick one"),
+                format!("两条条目归一化后指向同一主机 {host:?}：拒绝替你挑一条"),
             ));
         }
         normalized.insert(host, ip.clone());

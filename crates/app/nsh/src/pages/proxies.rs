@@ -39,7 +39,7 @@ fn proxies_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
             .icon(IconName::Plus)
             .loading(move || ctx.proxy_editor.get().is_some_and(|editor| editor.busy))
             .on_press(move |_: &_| actions::new_proxy(ctx))
-            .child("新建代理")
+            .child("新建上游代理")
             .into_element(),
         button()
             .variant(ButtonVariant::Ghost)
@@ -56,17 +56,16 @@ fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
             envboard_ui::chrome::centered_message("正在读取上游代理…")
         }
         ProxiesState::Failed(error) => envboard_ui::chrome::centered_message(format!(
-            "代理目录读取失败：{} · {}",
-            error.code.as_str(),
-            error.message
+            "上游代理读取失败：{}",
+            crate::wording::error_line(&error)
         )),
         ProxiesState::Ready(items) => {
             let items = filtered_proxies(&items, &search.get());
             if items.is_empty() {
                 let hint = if search.get().trim().is_empty() {
-                    "还没有上游代理。点「新建代理」添加第一条。"
+                    "还没有上游代理。点「新建上游代理」添加第一条。"
                 } else {
-                    "没有匹配的代理，换个关键词试试。"
+                    "没有匹配的上游代理，换个关键词试试。"
                 };
                 return envboard_ui::chrome::empty_state(hint);
             }
@@ -81,7 +80,7 @@ fn proxies_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
                                     .child(
                                         table_head()
                                             .app_class(Some("w-[150px]".into()))
-                                            .child("代理"),
+                                            .child("上游代理"),
                                     )
                                     .child(
                                         table_head()
@@ -162,9 +161,9 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
             let has_auth = editor.has_auth;
             let busy = editor.busy;
             let credential_hint = if has_auth {
-                "该代理已配置鉴权：留空且未勾选「清除鉴权」时无法保存。"
+                "这个上游代理已配置鉴权：要么重新输入用户名和密码，要么勾选「清除现有鉴权」。"
             } else {
-                "用户名与密码必须同时填写；留空即不启用鉴权。"
+                "用户名与密码要么都填、要么都不填；都留空即不启用鉴权。"
             };
 
             let name_error = move || {
@@ -190,7 +189,7 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
                         .child(nsh_longbridge::dialog_title().child(title))
                         .child(
                             nsh_longbridge::dialog_description()
-                                .child("凭据只进不出；保存成功后草稿即丢弃"),
+                                .child("密码保存后不再显示；保存成功后草稿即丢弃"),
                         ),
                 )
                 .child(
@@ -268,7 +267,7 @@ pub fn proxy_editor(ctx: Ctx) -> AnyElement {
                                         }
                                     });
                                 })
-                                .placeholder("1..=65535")
+                                .placeholder("1-65535")
                                 .readonly(busy)
                                 .accessibility_label("端口"),
                         )

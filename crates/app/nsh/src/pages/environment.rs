@@ -140,7 +140,7 @@ fn instance_table(ctx: Ctx, filter: Signal<usize>, search: Signal<String>) -> im
     let empty = computed(move || {
         if ctx.envs.get().is_empty() {
             if ctx.feedback.get().connection.is_some() {
-                "宿主尚未就绪，列表为空不是没有环境 —— 原因在上方错误条里。".to_owned()
+                "代理引擎尚未就绪，列表为空不代表没有环境 —— 原因见上方错误条。".to_owned()
             } else {
                 "还没有环境：点右上角「新建环境」建第一个。".to_owned()
             }
@@ -267,6 +267,7 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
     let name = signal(e.name.clone());
     let open = ctx.drawer;
     let health = e.health;
+    let running = health == Health::Running;
     let reason = e.reason.clone();
     let body_env = e.clone();
 
@@ -288,7 +289,7 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
         )
         .child(
             description_item()
-                .child(description_term().child("上游"))
+                .child(description_term().child("上游代理"))
                 .child(
                     description_details().child(
                         body_env
@@ -317,7 +318,7 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
 
     let body = body.child(separator()).child(
         description_item()
-            .child(description_term().child("代理地址"))
+            .child(description_term().child("代理命令"))
             .child(description_details().child(envboard_ui::chrome::mono_text(
                 body_env.proxy_command.clone(),
             ))),
@@ -386,14 +387,27 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
                         .size(Size::Sm)
                         .icon(IconName::Copy)
                         .on_press(move |_: &_| actions::copy_proxy(ctx, command.clone()))
-                        .child("复制地址"),
+                        .child("复制代理命令"),
                 )
                 .child(
-                    button()
-                        .variant(ButtonVariant::Outline)
-                        .size(Size::Sm)
-                        .on_press(move |_: &_| actions::reallocate_port(ctx, name_for_port.get()))
-                        .child("换个端口"),
+                    // 运行中换端口会被后端拒绝（端口是环境的对外身份，须显式停机）。
+                    // 这里直接禁用 + 说明原因，比让用户点一下再看报错好。
+                    tooltip()
+                        .child(if running {
+                            "先停止实例，再换端口"
+                        } else {
+                            "在端口区间内换一个空闲端口"
+                        })
+                        .child(
+                            button()
+                                .variant(ButtonVariant::Outline)
+                                .size(Size::Sm)
+                                .disabled(running)
+                                .on_press(move |_: &_| {
+                                    actions::reallocate_port(ctx, name_for_port.get())
+                                })
+                                .child("换个端口"),
+                        ),
                 )
                 .child(
                     button()
@@ -404,7 +418,7 @@ fn drawer_inner(ctx: Ctx, e: Env) -> impl IntoElement {
                             ctx.drawer.set(false);
                             actions::go_route(ctx, crate::model::Route::Capture);
                         })
-                        .child("抓包日志"),
+                        .child("抓包记录"),
                 )
                 .child(view().flex_1())
                 .child(

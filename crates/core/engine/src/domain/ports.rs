@@ -105,8 +105,7 @@ pub fn select_port(
                 ErrorCode::InvalidConfig,
                 PORT_FIELD,
                 format!(
-                    "port {requested} is already in use; pick another --port or free it \
-                     (the manager never silently reassigns an explicit port)"
+                    "端口 {requested} 已被占用：请换一个端口，或释放它（管理器不会静默改掉显式指定的端口）"
                 ),
             ));
         }
@@ -134,8 +133,7 @@ pub fn select_port(
     Err(Error::new(
         ErrorCode::PortRangeExhausted,
         format!(
-            "no free port in {min}-{max} after {attempts} attempt(s); free a port or pass \
-             --port explicitly"
+            "{min}-{max} 区间内试了 {attempts} 次都没有空闲端口：请释放一个端口，或显式指定端口"
         ),
     ))
 }

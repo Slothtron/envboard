@@ -405,7 +405,7 @@ fn parse_port(raw: &str) -> Result<u16, String> {
         .parse::<u16>()
         .map_err(|_| format!("端口 {raw:?} 不是有效数字"))?;
     if port == 0 {
-        return Err("端口必须为 1..=65535".to_owned());
+        return Err("端口必须在 1-65535 之间".to_owned());
     }
     Ok(port)
 }

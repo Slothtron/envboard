@@ -555,7 +555,7 @@ fn toolbar(cap: Cap) -> impl IntoElement {
                     text(move || {
                         let meta = cap.meta.get();
                         format!(
-                            "#{} · 已捕获 {} · 丢弃 {}",
+                            "会话 {} · 已捕获 {} · 溢出丢弃 {}",
                             meta.session,
                             thousands(meta.captured),
                             thousands(meta.dropped)
@@ -614,7 +614,7 @@ fn toggle_capture(cap: Cap, running: bool) {
                 actions::refresh(cap.ctx);
                 // 文案对齐实现：`Manager::stop_debug` 会顺手 `clear_capture`（缓冲一起清掉、
                 // 代次 +1），所以停完之后表格本来就是空的 —— 原文写「记录保留」是错的。
-                actions::succeed(cap.ctx, "已停止抓包，缓冲已清空");
+                actions::succeed(cap.ctx, "已停止抓包，记录已清空");
                 cap.pending_focus.set(true);
             }
             Err(error) => {
@@ -860,7 +860,11 @@ fn empty_state(cap: Cap) -> impl IntoElement {
                     let status = cap.status.get();
                     let res = cap.res.get();
                     if status != StatusFilter::All && res != ResFilter::All {
-                        format!("「{}」×「{}」下没有记录", status.label(), res.label())
+                        format!(
+                            "同时按「{}」和「{}」筛选后没有记录",
+                            status.label(),
+                            res.label()
+                        )
                     } else if status != StatusFilter::All {
                         format!("「{}」下没有记录", status.label())
                     } else {
@@ -1121,7 +1125,9 @@ fn open_detail(cap: Cap, request_id: u64) {
                 cap.detail.set(None);
                 actions::fail_page(
                     cap.ctx,
-                    envboard_engine::Error::internal_error("这条记录已不在缓冲里（可能已被淘汰）"),
+                    envboard_engine::Error::internal_error(
+                        "这条记录已不在内存里（可能被新记录挤出去了）",
+                    ),
                 );
             }
             Ok(Err(error)) => {
@@ -1134,7 +1140,7 @@ fn open_detail(cap: Cap, request_id: u64) {
                 cap.detail.set(None);
                 actions::fail_page(
                     cap.ctx,
-                    envboard_engine::Error::internal_error("读取详情失败：回传通道已断开"),
+                    envboard_engine::Error::internal_error("读取详情失败：与代理引擎的连接已断开"),
                 );
             }
         }
@@ -1414,12 +1420,12 @@ fn side_panel(cap: Cap, request: bool) -> AnyElement {
             .child(chrome::kv("方法", detail.method().to_owned(), true))
             .child(chrome::kv("地址", detail.url(), true))
             .child(chrome::kv("时间", detail.time_text(), true))
-            .child(chrome::kv("体积", detail.request_size_text(), true));
+            .child(chrome::kv("大小", detail.request_size_text(), true));
     } else {
         column = column
             .child(chrome::section_label("响应"))
             .child(chrome::kv("状态", detail.status_text(), true))
-            .child(chrome::kv("体积", detail.response_size_text(), true));
+            .child(chrome::kv("大小", detail.response_size_text(), true));
     }
     if let Some(error) = detail.error() {
         column = column.child(chrome::vspacer(8.0)).child(
@@ -1636,7 +1642,7 @@ fn body_section(cap: Cap, request: bool, body: &Body, prettyable: bool) -> impl 
                         .child(text(move || {
                             let rest = detail_view(cap, |v| v.remaining(request)).unwrap_or(0);
                             SharedString::from(format!(
-                                "继续加载剩余 {}",
+                                "再加载 {}",
                                 crate::model::capture::format_bytes(rest as u64)
                             ))
                         })),
@@ -1660,12 +1666,12 @@ fn body_note(body: &Body, prettyable: bool) -> impl IntoElement {
                 || body.size > crate::model::body::PRETTY_LIMIT
             {
                 format!(
-                    "正文 {} 超过 {} 美化阈值，只给原文",
+                    "正文 {} 超过 {}，不提供美化（只给原文）",
                     crate::model::capture::format_bytes(body.size),
                     crate::model::capture::format_bytes(crate::model::body::PRETTY_LIMIT)
                 )
             } else {
-                "这一类正文不做重排（只对 JSON / HTML / XML 美化）".to_owned()
+                "这一类正文不做美化（只对 JSON / HTML / XML 美化）".to_owned()
             }
         }
     };

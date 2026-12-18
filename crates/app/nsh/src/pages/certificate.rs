@@ -34,7 +34,7 @@ pub fn cert_page(ctx: Ctx) -> impl IntoElement {
                         .flex_1()
                         .child(card_title().child("证书"))
                         .child(envboard_ui::chrome::muted_text(
-                            "共享 CA · 当前用户信任库 · 免管理员",
+                            "根证书 · 当前用户信任库 · 免管理员",
                         )),
                 )
                 .child(
@@ -85,9 +85,10 @@ fn cert_unavailable(ctx: Ctx) -> AnyElement {
             alert()
                 .variant(AlertVariant::Warning)
                 .child(alert_title().child("证书信息暂不可用"))
-                .child(alert_description().child(
-                    "读不到共享 CA：要么本宿主没有物化 CA（测试装配），要么系统证书存储探测失败。",
-                )),
+                .child(
+                    alert_description()
+                        .child("读不到根证书：要么尚未生成，要么系统证书存储探测失败。"),
+                ),
         )
         .child(
             button()
@@ -193,7 +194,7 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
         )
         .child(
             description_item()
-                .child(description_term().child("计算机存储"))
+                .child(description_term().child("本机存储"))
                 .child(description_details().child(text(move || {
                     ctx.ca
                         .get()
@@ -250,7 +251,7 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
                 )),
         )
         .child(envboard_ui::chrome::muted_text(
-            "安装与卸载都只作用于当前用户 ROOT 存储（免管理员、可逆）。",
+            "安装与卸载都只作用于当前用户的根证书存储（免管理员、可撤销）。",
         ))
         .child(when(move || warning().is_some(), move || {
             envboard_ui::chrome::muted_text(warning().unwrap_or_default())
@@ -258,16 +259,16 @@ fn cert_detail(ctx: Ctx) -> AnyElement {
         .child(when(machine_installed, move || {
             alert()
                 .variant(AlertVariant::Warning)
-                .child(alert_title().child("计算机存储里也有一份"))
+                .child(alert_title().child("本机存储里也有一份"))
                 .child(alert_description().child(
-                    "本版本只管理当前用户存储，不代删计算机存储里的旧证书；需要时请在系统证书管理器里移除。",
+                    "本版本只管理当前用户的存储，不会代删本机存储里的旧证书；需要时请在系统证书管理器里移除。",
                 ))
         }))
         .child(separator())
         .child(envboard_ui::chrome::section_label("证书信息"))
         .child(body)
         .child(envboard_ui::chrome::muted_text(
-            "其他设备：把这份 PEM 拷到目标机按系统提示安装并信任；本版本不提供下载与向导。",
+            "其他设备：把这份证书文件（PEM）拷到目标机，按系统提示安装并信任；本版本不提供下载与向导。",
         ))
         .into_element()
 }

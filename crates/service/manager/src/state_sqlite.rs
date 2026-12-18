@@ -46,7 +46,7 @@ fn sql_error(path: &Path, error: rusqlite::Error) -> Error {
     Error::at(
         ErrorCode::StoreFailure,
         "state_db",
-        format!("cannot access {}: {error}", path.display()),
+        format!("无法访问 {}：{error}", path.display()),
     )
 }
 
@@ -128,16 +128,14 @@ impl StateRepo for SqliteStateRepo {
             Error::at(
                 ErrorCode::StoreFailure,
                 "state_db",
-                format!("bad state version {raw:?}"),
+                format!("状态版本不合法：{raw:?}"),
             )
         })?;
         if version > STATE_VERSION {
             return Err(Error::at(
                 ErrorCode::StoreFailure,
                 "state_db",
-                format!(
-                    "state db version {version} is newer than supported {STATE_VERSION}; upgrade envboard"
-                ),
+                format!("状态库版本 {version} 比支持版本 {STATE_VERSION} 更新：请升级 envboard"),
             ));
         }
 

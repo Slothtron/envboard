@@ -54,7 +54,7 @@ impl Entry {
         self.engine.as_ref().ok_or_else(|| {
             Error::new(
                 ErrorCode::Conflict,
-                "instance is in failed state; stop and start it again".to_string(),
+                "实例处于失败状态：请停止后重新启动".to_string(),
             )
         })
     }
@@ -97,16 +97,13 @@ impl EngineBackend {
             let entry = entries.get_mut(&handle.env).ok_or_else(|| {
                 Error::new(
                     ErrorCode::NotFound,
-                    format!("no engine registered for environment {:?}", handle.env),
+                    format!("环境 {:?} 没有登记引擎", handle.env),
                 )
             })?;
             if entry.stopping {
                 return Err(Error::new(
                     ErrorCode::Conflict,
-                    format!(
-                        "engine for environment {:?} is already stopping",
-                        handle.env
-                    ),
+                    format!("环境 {:?} 的引擎正在停止中", handle.env),
                 ));
             }
             entry.stopping = true;
@@ -203,7 +200,7 @@ impl ProxyEngine for EngineBackend {
         if self.entries.lock().unwrap().contains_key(&env) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("engine for environment {env:?} is already registered; stop it first"),
+                format!("环境 {env:?} 的引擎已登记：请先停止"),
             ));
         }
         let sink: Arc<dyn LineWriter> = spec
@@ -249,7 +246,7 @@ impl ProxyEngine for EngineBackend {
         if entries.contains_key(&env) {
             return Err(Error::new(
                 ErrorCode::Conflict,
-                format!("engine for environment {env:?} is already registered; stop it first"),
+                format!("环境 {env:?} 的引擎已登记：请先停止"),
             ));
         }
         entries.insert(
@@ -270,7 +267,7 @@ impl ProxyEngine for EngineBackend {
         let entry = guard.get(&handle.env).ok_or_else(|| {
             Error::new(
                 ErrorCode::NotFound,
-                format!("no engine registered for environment {:?}", handle.env),
+                format!("环境 {:?} 没有登记引擎", handle.env),
             )
         })?;
         // apply 是同步语义（ArcSwap 换入即生效），锁内直接转发是安全的：

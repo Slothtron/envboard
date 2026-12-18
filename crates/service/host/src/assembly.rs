@@ -89,10 +89,10 @@ fn build_engine(config: &ManagerConfig) -> Result<Assembled, Error> {
     } = &outcome
     {
         warnings.push(format!(
-            "shared CA was regenerated ({reason}); fingerprint {fingerprint}"
+            "共享 CA 已重新生成（{reason}）；指纹 {fingerprint}"
         ));
         warnings.push(format!(
-            "clients must reinstall the CA from {}",
+            "客户端必须从 {} 重新安装 CA",
             config.confdir.display()
         ));
     }
@@ -148,7 +148,7 @@ fn ownership_conflict(error: Error) -> Error {
     if error.code == ErrorCode::Conflict {
         return Error {
             message: format!(
-                "{} — another envboard workbench already owns this state dir; stop it first",
+                "{} —— 另一个 envboard 工作台已占用这个状态目录；请先停掉它",
                 error.message
             ),
             ..error

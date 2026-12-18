@@ -110,8 +110,7 @@ impl Manager {
                     return Err(Error::new(
                         ErrorCode::Conflict,
                         format!(
-                            "upstream proxy {name:?} is referenced by environment(s) {referencing:?}; \
-                             unbind them first (a dangling reference would silently connect direct)"
+                            "上游代理 {name:?} 正被环境 {referencing:?} 引用：请先解绑（悬空引用会静默直连）"
                         ),
                     ));
                 }
@@ -144,7 +143,7 @@ impl Manager {
         Error::at(
             ErrorCode::NotFound,
             "proxy",
-            format!("upstream proxy {name:?} does not exist"),
+            format!("上游代理 {name:?} 不存在"),
         )
     }
 

@@ -259,7 +259,7 @@ impl Environment {
     /// 路径信息不足以拼出它。顺序是固定的，测试按顺序断言。
     pub fn from_json(value: &Value) -> Result<Self, Error> {
         let object = value.as_object().ok_or_else(|| {
-            Error::invalid_config(PATH, format!("{PATH} must be an object, got {value}"))
+            Error::invalid_config(PATH, format!("环境定义必须是对象，实际收到 {value}"))
         })?;
 
         for key in object.keys() {
@@ -267,8 +267,7 @@ impl Environment {
                 return Err(Error::invalid_config(
                     format!("{PATH}.{key}"),
                     format!(
-                        "unknown field {key:?}: the model has only {KNOWN_FIELDS:?} \
-                         (fields removed earlier are rejected loudly, not ignored)"
+                        "未知字段 {key:?}：只支持 {KNOWN_FIELDS:?}（已移除的字段会报错，不会被静默忽略）"
                     ),
                 ));
             }
@@ -320,7 +319,7 @@ impl Environment {
     /// （那是真的歧义，不该猜）。
     pub fn merged(&self, patch: &Value) -> Result<Self, Error> {
         let patch = patch.as_object().ok_or_else(|| {
-            Error::invalid_config(PATH, format!("patch must be an object, got {patch}"))
+            Error::invalid_config(PATH, format!("补丁必须是对象，实际收到 {patch}"))
         })?;
 
         // 旧 `proxy_auth` 是"整体替换凭据"：先把它要替换掉的目标清空，
@@ -337,7 +336,7 @@ impl Environment {
             if !KNOWN_FIELDS.contains(&key.as_str()) && !TOMBSTONE_FIELDS.contains(&key.as_str()) {
                 return Err(Error::invalid_config(
                     format!("{PATH}.{key}"),
-                    format!("unknown field {key:?} in patch"),
+                    format!("补丁里有未知字段 {key:?}"),
                 ));
             }
             merged.insert(key.clone(), value.clone());
@@ -359,7 +358,7 @@ fn parse_capture(value: Option<&Value>) -> Result<bool, Error> {
     match value {
         None | Some(Value::Null) => Ok(false),
         Some(value) => value.as_bool().ok_or_else(|| {
-            Error::invalid_config(&field, format!("capture must be a boolean, got {value}"))
+            Error::invalid_config(&field, format!("capture 必须是布尔值，实际收到 {value}"))
         }),
     }
 }
@@ -378,20 +377,20 @@ pub fn validate_name(name: &str) -> Result<(), Error> {
         _ => {
             return Err(Error::invalid_config(
                 field,
-                format!("invalid environment name {name:?}: must match ^[a-z][a-z0-9_-]{{0,31}}$"),
+                format!("环境名 {name:?} 不合法：须匹配 ^[a-z][a-z0-9_-]{{0,31}}$"),
             ));
         }
     }
     if name.chars().count() > NAME_MAX_LEN {
         return Err(Error::invalid_config(
             field,
-            format!("invalid environment name {name:?}: longer than {NAME_MAX_LEN} characters"),
+            format!("环境名 {name:?} 不合法：超过 {NAME_MAX_LEN} 个字符"),
         ));
     }
     if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') {
         return Err(Error::invalid_config(
             field,
-            format!("invalid environment name {name:?}: must match ^[a-z][a-z0-9_-]{{0,31}}$"),
+            format!("环境名 {name:?} 不合法：须匹配 ^[a-z][a-z0-9_-]{{0,31}}$"),
         ));
     }
     Ok(())
@@ -410,7 +409,7 @@ pub fn normalize_rules(value: Option<&Value>) -> Result<Option<String>, Error> {
     let raw = value.as_str().ok_or_else(|| {
         Error::invalid_config(
             field,
-            format!("rules must be a string or null, got {value}"),
+            format!("规则集名必须是字符串或 null，实际收到 {value}"),
         )
     })?;
     let name = raw.trim().to_lowercase();
@@ -420,7 +419,7 @@ pub fn normalize_rules(value: Option<&Value>) -> Result<Option<String>, Error> {
 
 /// 规则名白名单（与 `NAME_RE` 同形）。
 pub fn validate_rules_name(name: &str) -> Result<(), Error> {
-    validate_whitelist_name(name, format!("{PATH}.rules"), "rules name")
+    validate_whitelist_name(name, format!("{PATH}.rules"), "规则集名")
 }
 
 /// 上游代理名归一化 + 校验：`null`/缺省 = 直连；否则必须是白名单名字。
@@ -437,7 +436,7 @@ pub fn normalize_upstream(value: Option<&Value>) -> Result<Option<String>, Error
     let raw = value.as_str().ok_or_else(|| {
         Error::invalid_config(
             field,
-            format!("upstream must be a string or null, got {value}"),
+            format!("上游代理名必须是字符串或 null，实际收到 {value}"),
         )
     })?;
     let name = raw.trim().to_lowercase();
@@ -447,7 +446,7 @@ pub fn normalize_upstream(value: Option<&Value>) -> Result<Option<String>, Error
 
 /// 上游代理名白名单（与 `NAME_RE` 同形）。
 pub fn validate_upstream_name(name: &str) -> Result<(), Error> {
-    validate_whitelist_name(name, format!("{PATH}.upstream"), "upstream name")
+    validate_whitelist_name(name, format!("{PATH}.upstream"), "上游代理名")
 }
 
 fn validate_whitelist_name(name: &str, field: String, label: &str) -> Result<(), Error> {
@@ -460,8 +459,7 @@ fn validate_whitelist_name(name: &str, field: String, label: &str) -> Result<(),
         return Err(Error::invalid_config(
             field,
             format!(
-                "invalid {label} {name:?}: must match ^[a-z][a-z0-9_-]{{0,31}}$ \
-                 (a name, not a path — no separators, no '..')"
+                "{label} {name:?} 不合法：须匹配 ^[a-z][a-z0-9_-]{{0,31}}$（这里是名字不是路径，不能含分隔符或 '..'）"
             ),
         ));
     }
@@ -473,9 +471,9 @@ fn require_string(object: &Map<String, Value>, key: &str, field: &str) -> Result
         Some(Value::String(value)) => Ok(value.clone()),
         Some(other) => Err(Error::invalid_config(
             field,
-            format!("{key} must be a string, got {other}"),
+            format!("{key} 必须是字符串，实际收到 {other}"),
         )),
-        None => Err(Error::invalid_config(field, format!("{key} is required"))),
+        None => Err(Error::invalid_config(field, format!("缺少必填字段 {key}"))),
     }
 }
 
@@ -484,27 +482,27 @@ fn parse_listen(value: Option<&Value>) -> Result<(IpAddr, u16), Error> {
     let host_field = format!("{PATH}.listen.host");
     let port_field = format!("{PATH}.listen.port");
     let Some(value) = value else {
-        return Err(Error::invalid_config(port_field, "listen.port is required"));
+        return Err(Error::invalid_config(
+            port_field,
+            "缺少监听端口 listen.port",
+        ));
     };
-    let object = value.as_object().ok_or_else(|| {
-        Error::invalid_config(format!("{PATH}.listen"), "listen must be an object")
-    })?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| Error::invalid_config(format!("{PATH}.listen"), "listen 必须是对象"))?;
 
     let host = match object.get("host") {
         None | Some(Value::Null) => DEFAULT_LISTEN_HOST,
         Some(Value::String(raw)) => parse_ip_literal(raw).ok_or_else(|| {
             Error::invalid_config(
                 &host_field,
-                format!(
-                    "listen host {raw:?} is not a bare IP literal \
-                         (hostnames and 'ip:port' are rejected)"
-                ),
+                format!("监听地址 {raw:?} 不是裸 IP 字面量（不接受主机名与 'ip:port' 写法）"),
             )
         })?,
         Some(other) => {
             return Err(Error::invalid_config(
                 &host_field,
-                format!("listen.host must be a string, got {other}"),
+                format!("监听地址必须是字符串，实际收到 {other}"),
             ));
         }
     };
@@ -514,26 +512,23 @@ fn parse_listen(value: Option<&Value>) -> Result<(IpAddr, u16), Error> {
             let raw = number.as_u64().ok_or_else(|| {
                 Error::invalid_config(
                     &port_field,
-                    format!("listen.port must be a positive integer, got {number}"),
+                    format!("监听端口必须是正整数，实际收到 {number}"),
                 )
             })?;
             u16::try_from(raw).map_err(|_| {
-                Error::invalid_config(
-                    &port_field,
-                    format!("listen.port {raw} is out of range (1..=65535)"),
-                )
+                Error::invalid_config(&port_field, format!("监听端口 {raw} 超出范围（1..=65535）"))
             })?
         }
         Some(other) => {
             return Err(Error::invalid_config(
                 &port_field,
-                format!("listen.port must be an integer, got {other}"),
+                format!("监听端口必须是整数，实际收到 {other}"),
             ));
         }
         None => {
             return Err(Error::invalid_config(
                 &port_field,
-                "listen.port is required",
+                "缺少监听端口 listen.port",
             ));
         }
     };
@@ -541,8 +536,7 @@ fn parse_listen(value: Option<&Value>) -> Result<(IpAddr, u16), Error> {
     if port == 0 {
         return Err(Error::invalid_config(
             &port_field,
-            "listen.port 0 is invalid: port allocation is port.allocate's job, \
-             not '0 means auto'",
+            "监听端口不能是 0：端口由 port.allocate 分配，0 不表示「自动」",
         ));
     }
     Ok((host, port))
@@ -556,14 +550,14 @@ fn parse_description(value: Option<&Value>) -> Result<String, Error> {
         Some(other) => {
             return Err(Error::invalid_config(
                 &field,
-                format!("description must be a string, got {other}"),
+                format!("描述必须是字符串，实际收到 {other}"),
             ));
         }
     };
     if text.chars().count() > DESCRIPTION_MAX_CHARS {
         return Err(Error::invalid_config(
             field,
-            format!("description is longer than {DESCRIPTION_MAX_CHARS} characters"),
+            format!("描述超过 {DESCRIPTION_MAX_CHARS} 个字符"),
         ));
     }
     Ok(text)
@@ -585,14 +579,14 @@ fn parse_host_list(value: Option<&Value>, field: &str, label: &str) -> Result<Ve
     let array = value.as_array().ok_or_else(|| {
         Error::invalid_config(
             field,
-            format!("{label} must be an array of complete domain names, got {value}"),
+            format!("{label} 必须是完整域名的数组，实际收到 {value}"),
         )
     })?;
     if array.len() > crate::rules::INSECURE_HOSTS_MAX {
         return Err(Error::invalid_config(
             field,
             format!(
-                "{label} has {} entries; the limit is {}",
+                "{label} 有 {} 条，上限是 {} 条",
                 array.len(),
                 crate::rules::INSECURE_HOSTS_MAX
             ),
@@ -603,22 +597,16 @@ fn parse_host_list(value: Option<&Value>, field: &str, label: &str) -> Result<Ve
     for (index, item) in array.iter().enumerate() {
         let entry_field = format!("{field}.{index}");
         let raw = item.as_str().ok_or_else(|| {
-            Error::invalid_config(&entry_field, "each entry must be a string".to_string())
+            Error::invalid_config(&entry_field, "每一项都必须是字符串".to_string())
         })?;
         if crate::rules::has_wildcard(raw) {
             return Err(Error::invalid_config(
                 &entry_field,
-                format!(
-                    "{raw:?} contains a wildcard: {label} matches complete domain names \
-                     only, so list every domain explicitly (wildcards are not expanded)"
-                ),
+                format!("{raw:?} 含通配符：{label} 只匹配完整域名，请逐条列出（通配符不会被展开）"),
             ));
         }
         let host = crate::rules::validate_insecure_host(raw).ok_or_else(|| {
-            Error::invalid_config(
-                &entry_field,
-                format!("{raw:?} is not a valid domain name or IP literal"),
-            )
+            Error::invalid_config(&entry_field, format!("{raw:?} 不是合法的域名或 IP 字面量"))
         })?;
         raw_hosts.push(host);
     }
@@ -638,16 +626,14 @@ fn check_options_tombstone(value: Option<&Value>) -> Result<(), Error> {
         return Ok(());
     }
     let object = value.as_object().ok_or_else(|| {
-        Error::invalid_config(&field, format!("options must be an object, got {value}"))
+        Error::invalid_config(&field, format!("options 必须是对象，实际收到 {value}"))
     })?;
     if object.is_empty() {
         return Ok(());
     }
     Err(Error::invalid_config(
         field,
-        "the per-instance `options` passthrough was removed: an instance is configured only \
-         through first-class fields. If the affected domains need a relaxed upstream TLS check, \
-         list them in `insecure_hosts` — there is no replacement for any other core option",
+        "每实例的 `options` 透传通道已移除：实例只通过一等字段配置。若受影响域名需要放宽上游 TLS 校验，请列进 `insecure_hosts`；其它 core 选项没有替代通道",
     ))
 }
 
@@ -687,16 +673,13 @@ fn parse_credentials(
             if user.is_some() || password.is_some() {
                 return Err(Error::invalid_config(
                     legacy_field,
-                    "proxy_auth was split into proxy_user + proxy_password; both shapes were \
-                     given at once, so there is no unambiguous winner — keep only the new \
-                     fields (no value is echoed back)",
+                    "proxy_auth 已拆成 proxy_user + proxy_password；两套形状同时给出时无法判断以哪套为准 —— 只保留新字段（不回显取值）",
                 ));
             }
             let text = legacy.as_str().ok_or_else(|| {
                 Error::invalid_config(
                     &legacy_field,
-                    "proxy_auth must be a `user:password` string or null \
-                     (no value is echoed back)",
+                    "proxy_auth 必须是 `user:password` 字符串或 null（不回显取值）",
                 )
             })?;
             // 旧实现整体 trim 后入库；迁移必须**无损**，所以保持同一条规则。
@@ -704,8 +687,7 @@ fn parse_credentials(
             let (raw_user, raw_password) = text.split_once(':').ok_or_else(|| {
                 Error::invalid_config(
                     &legacy_field,
-                    "the legacy proxy_auth must be `user:password` with exactly one colon \
-                     (no value is echoed back)",
+                    "旧版 proxy_auth 必须是恰好一个冒号的 `user:password`（不回显取值）",
                 )
             })?;
             let user =
@@ -725,13 +707,11 @@ fn parse_credentials(
         (Some(user), Some(password)) => Ok((Some(user), Some(password))),
         (Some(_), None) => Err(Error::invalid_config(
             &password_field,
-            "proxy_password is required: proxy credentials are all-or-nothing \
-             (no value is echoed back)",
+            "缺少代理密码：代理凭据必须成对出现（不回显取值）",
         )),
         (None, Some(_)) => Err(Error::invalid_config(
             &user_field,
-            "proxy_user is required: proxy credentials are all-or-nothing \
-             (no value is echoed back)",
+            "缺少代理用户名：代理凭据必须成对出现（不回显取值）",
         )),
     }
 }
@@ -747,10 +727,7 @@ fn parse_credential_part(
         return Ok(None);
     }
     let text = value.as_str().ok_or_else(|| {
-        Error::invalid_config(
-            field,
-            format!("{label} must be a string or null (no value is echoed back)"),
-        )
+        Error::invalid_config(field, format!("{label} 必须是字符串或 null（不回显取值）"))
     })?;
     validate_credential_part(text, field, max_chars, label).map(Some)
 }
@@ -768,16 +745,13 @@ fn validate_credential_part(
     if !printable {
         return Err(Error::invalid_config(
             field,
-            format!(
-                "{label} must be non-empty and contain no ':', whitespace or control \
-                 characters (no value is echoed back)"
-            ),
+            format!("{label} 不能为空，且不能含 ':'、空白或控制字符（不回显取值）"),
         ));
     }
     if text.chars().count() > max_chars {
         return Err(Error::invalid_config(
             field,
-            format!("{label} is longer than {max_chars} characters"),
+            format!("{label} 超过 {max_chars} 个字符"),
         ));
     }
     Ok(text.to_string())

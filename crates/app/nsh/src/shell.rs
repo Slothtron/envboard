@@ -140,7 +140,7 @@ fn apply_snapshot(
         }
         Err(error) => {
             cx.feedback
-                .update(|feedback| feedback.set(Channel::Read, "数据面读取失败", error));
+                .update(|feedback| feedback.set(Channel::Read, "读取环境列表失败", error));
         }
     }
 }
@@ -312,11 +312,11 @@ pub fn App() -> impl IntoElement {
     if !synthetic {
         // 没有宿主时界面不许假装“已连接”：把启动失败的那句话直接放进错误槽。
         if service::service().is_none() {
-            let line = service::boot_error().unwrap_or("宿主未启动");
+            let line = service::boot_error().unwrap_or("代理引擎未启动");
             feedback.update(|feedback| {
                 feedback.set(
                     Channel::Connection,
-                    "宿主启动失败",
+                    "代理引擎启动失败",
                     envboard_engine::Error::internal_error(line),
                 );
             });
@@ -501,7 +501,7 @@ fn env_sync(cx: Ctx) -> impl IntoElement {
                 Err(error) => cx.feedback.update(|feedback| {
                     feedback.set(
                         Channel::Read,
-                        "数据面读取失败",
+                        "读取环境列表失败",
                         envboard_engine::Error::internal_error(format!("轮询任务失败：{error}")),
                     );
                 }),
@@ -676,14 +676,14 @@ fn sidebar_nav(cx: Ctx) -> impl IntoElement {
             }
             children.push(item(
                 IconName::Activity,
-                "实例",
+                "环境",
                 route.get() == Route::Instances,
                 None,
                 Box::new(move || actions::go_route(cx, Route::Instances)),
             ));
             children.push(item(
                 IconName::File,
-                "规则",
+                "规则集",
                 route.get() == Route::Rules,
                 None,
                 Box::new(move || actions::go_route(cx, Route::Rules)),
@@ -766,12 +766,15 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
             text(move || {
                 if cx.route.get().is_env_group() {
                     let c = model::counts(&cx.envs.get());
-                    format!("{} 环境 · {} 运行 · {} 停止", c.total, c.running, c.stopped)
+                    format!(
+                        "{} 个环境 · {} 个运行中 · {} 个已停止",
+                        c.total, c.running, c.stopped
+                    )
                 } else {
                     match cx.ca.get() {
-                        Some(ca) if ca.trusted() => "CA 就绪 · 已信任".to_owned(),
-                        Some(_) => "CA 就绪 · 未信任".to_owned(),
-                        None => "CA 不可用".to_owned(),
+                        Some(ca) if ca.trusted() => "根证书就绪 · 已信任".to_owned(),
+                        Some(_) => "根证书就绪 · 未信任".to_owned(),
+                        None => "根证书不可用".to_owned(),
                     }
                 }
             })
@@ -788,7 +791,7 @@ fn status_bar(cx: Ctx) -> impl IntoElement {
                 if cx.route.get() == Route::Certificate {
                     let trusted = cx.ca.get().is_some_and(|ca| ca.trusted());
                     if trusted {
-                        "证书已导入当前用户 ROOT 存储"
+                        "证书已导入当前用户的根证书存储"
                     } else {
                         "证书未导入：本机 HTTPS 会报不受信任"
                     }

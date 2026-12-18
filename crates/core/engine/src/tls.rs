@@ -140,5 +140,5 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyUpstreamCert {
 }
 
 fn rustls_error(error: rustls::Error) -> Error {
-    Error::new(ErrorCode::InternalError, format!("rustls: {error}"))
+    Error::new(ErrorCode::InternalError, format!("rustls 错误：{error}"))
 }

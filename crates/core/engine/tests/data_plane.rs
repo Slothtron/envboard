@@ -732,7 +732,7 @@ async fn listen_is_a_stop_time_field_for_hot_update() {
     let engine = start_engine(localhost_config(proxy), ca.clone()).await;
     let moved = localhost_config(proxy + 1);
     let error = engine.apply_config(moved).unwrap_err();
-    assert!(error.message.contains("stop-time"), "{}", error.message);
+    assert!(error.message.contains("停机字段"), "{}", error.message);
     engine.stop().expect("engine stops cleanly");
     std::fs::remove_dir_all(&dir).ok();
 }

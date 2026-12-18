@@ -120,7 +120,7 @@ impl Manager {
         Err(Error::at(
             ErrorCode::NotFound,
             "rules",
-            format!("rules {name:?} is not in the rules library"),
+            format!("规则集 {name:?} 不在规则库里"),
         ))
     }
 
@@ -140,7 +140,7 @@ impl Manager {
                         return Err(Error::new(
                             ErrorCode::Conflict,
                             format!(
-                                "rules {name:?} is bound to environment {:?}; unbind it first",
+                                "规则集 {name:?} 正被环境 {:?} 绑定：请先解绑",
                                 environment.name()
                             ),
                         ));

@@ -56,18 +56,17 @@ fn rules_toolbar(ctx: Ctx, search: Signal<String>) -> impl IntoElement {
 fn rules_body(ctx: Ctx, search: Signal<String>) -> AnyElement {
     match ctx.rules.get() {
         RulesState::Idle | RulesState::Loading => {
-            envboard_ui::chrome::centered_message("正在读取规则库…")
+            envboard_ui::chrome::centered_message("正在读取规则集…")
         }
         RulesState::Failed(error) => envboard_ui::chrome::centered_message(format!(
-            "规则库读取失败：{} · {}",
-            error.code.as_str(),
-            error.message
+            "规则集读取失败：{}",
+            crate::wording::error_line(&error)
         )),
         RulesState::Ready(names) => {
             let items = filtered_rules(&names, &ctx.envs.get(), &search.get());
             if items.is_empty() {
                 let hint = if search.get().trim().is_empty() {
-                    "还没有规则集。点「导入规则集」添加 hosts 风格的规则。"
+                    "还没有规则集。点「导入规则集」添加一条 hosts 风格的规则（IP + 域名）。"
                 } else {
                     "没有匹配的规则集，换个关键词试试。"
                 };
@@ -197,7 +196,7 @@ pub fn rule_editor(ctx: Ctx) -> AnyElement {
                                 .child(nsh_longbridge::dialog_title().child(title))
                                 .child(
                                     nsh_longbridge::dialog_description()
-                                        .child("hosts 风格规则；保存即热应用到绑定环境"),
+                                        .child("hosts 风格规则；保存后立即对绑定的环境生效"),
                                 ),
                         )
                         .child(

@@ -70,7 +70,7 @@ impl FilePort for RealFiles {
         std::fs::read_to_string(path).map_err(|error| {
             Error::new(
                 ErrorCode::NotFound,
-                format!("cannot read {}: {error}", path.display()),
+                format!("无法读取 {}：{error}", path.display()),
             )
         })
     }
@@ -87,7 +87,7 @@ impl EventStorePort for RealEventStore {
             std::fs::create_dir_all(parent).map_err(|error| {
                 Error::new(
                     ErrorCode::InternalError,
-                    format!("cannot create {}: {error}", parent.display()),
+                    format!("无法创建 {}：{error}", parent.display()),
                 )
             })?;
         }
@@ -98,7 +98,7 @@ impl EventStorePort for RealEventStore {
             .map_err(|error| {
                 Error::new(
                     ErrorCode::InternalError,
-                    format!("cannot append {}: {error}", path.display()),
+                    format!("无法写入 {}：{error}", path.display()),
                 )
             })?;
         #[cfg(unix)]
@@ -111,7 +111,7 @@ impl EventStorePort for RealEventStore {
         file.write_all(line.as_bytes()).map_err(|error| {
             Error::new(
                 ErrorCode::InternalError,
-                format!("cannot append {}: {error}", path.display()),
+                format!("无法写入 {}：{error}", path.display()),
             )
         })
     }
@@ -125,7 +125,7 @@ impl EventStorePort for RealEventStore {
         std::fs::rename(path, &rotated).map_err(|error| {
             Error::new(
                 ErrorCode::InternalError,
-                format!("cannot rotate {}: {error}", path.display()),
+                format!("无法轮转 {}：{error}", path.display()),
             )
         })
     }
@@ -137,16 +137,13 @@ impl EventStorePort for RealEventStore {
         };
         let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
         let offset = offset.min(len);
-        file.seek(SeekFrom::Start(offset)).map_err(|error| {
-            Error::new(ErrorCode::InternalError, format!("seek failed: {error}"))
-        })?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|error| Error::new(ErrorCode::InternalError, format!("定位失败：{error}")))?;
         let budget = (len - offset).min(256 * 1024);
         let mut text = String::new();
         file.take(budget)
             .read_to_string(&mut text)
-            .map_err(|error| {
-                Error::new(ErrorCode::InternalError, format!("read failed: {error}"))
-            })?;
+            .map_err(|error| Error::new(ErrorCode::InternalError, format!("读取失败：{error}")))?;
         // 半行截断：只交付完整行，残端留给下一次读。
         let complete = text.rfind('\n').map(|at| at + 1).unwrap_or(0);
         text.truncate(complete);
@@ -160,15 +157,12 @@ impl EventStorePort for RealEventStore {
         };
         let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
         let start = len.saturating_sub(max_bytes);
-        file.seek(SeekFrom::Start(start)).map_err(|error| {
-            Error::new(ErrorCode::InternalError, format!("seek failed: {error}"))
-        })?;
+        file.seek(SeekFrom::Start(start))
+            .map_err(|error| Error::new(ErrorCode::InternalError, format!("定位失败：{error}")))?;
         let mut text = String::new();
         file.take(max_bytes)
             .read_to_string(&mut text)
-            .map_err(|error| {
-                Error::new(ErrorCode::InternalError, format!("read failed: {error}"))
-            })?;
+            .map_err(|error| Error::new(ErrorCode::InternalError, format!("读取失败：{error}")))?;
         // 半行截断：从第一个完整换行之后开始。
         if start > 0
             && let Some(at) = text.find('\n')

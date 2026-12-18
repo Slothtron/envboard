@@ -118,8 +118,7 @@ impl Manager {
                 return Err(Error::invalid_config(
                     "environment.upstream",
                     format!(
-                        "environment {:?} references upstream proxy {name:?}, which is not in \
-                         the proxy ledger (a dangling reference would silently connect direct)",
+                        "环境 {:?} 引用了上游代理 {name:?}，但它不在代理账本里（悬空引用会静默直连）",
                         environment.name()
                     ),
                 ));
@@ -220,7 +219,7 @@ impl Manager {
             let guard = lock.try_lock_owned().map_err(|_| {
                 Error::new(
                     ErrorCode::Conflict,
-                    format!("environment {name:?} has a lifecycle operation in progress"),
+                    format!("环境 {name:?} 有一个生命周期操作正在进行"),
                 )
             })?;
             guards.push(guard);
@@ -238,10 +237,7 @@ impl Manager {
     }
 
     pub(crate) fn not_found(&self, name: &str) -> Error {
-        Error::new(
-            ErrorCode::NotFound,
-            format!("environment {name:?} does not exist"),
-        )
+        Error::new(ErrorCode::NotFound, format!("环境 {name:?} 不存在"))
     }
 
     /// 失败标记的落账点（start / reconcile / hot_update 都会撞到这里）。
@@ -315,10 +311,7 @@ impl Manager {
             Err(error) => {
                 self.logger.log(
                     LogLevel::Warn,
-                    &format!(
-                        "{name}: apply failed, previous snapshot still serving: {}",
-                        error.message
-                    ),
+                    &format!("{name}：应用失败，旧快照仍在服务：{}", error.message),
                 );
                 self.mark(name, &error)?;
             }
@@ -342,10 +335,7 @@ impl Manager {
                 }
                 ErrorCode::InvalidConfig => {
                     return InstanceState::Unhealthy {
-                        reason: format!(
-                            "configuration rejected, previous snapshot still serving: {}",
-                            mark.message
-                        ),
+                        reason: format!("配置被拒绝，旧快照仍在服务：{}", mark.message),
                     };
                 }
                 _ => {}

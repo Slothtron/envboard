@@ -87,7 +87,7 @@ fn second_host_on_one_state_dir_fails_loudly() {
         .expect("同一状态目录必须有单实例锁");
     assert_eq!(error.code, ErrorCode::Conflict, "错误码是契约：{error:?}");
     assert!(
-        error.message.contains("already owns this state dir"),
+        error.message.contains("已占用这个状态目录"),
         "拿不到锁必须给一句可操作的话，实际：{}",
         error.message
     );

@@ -82,7 +82,7 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
                                         .child(ThemeChoice::System.label()),
                                 ),
                         )
-                        .child(field_description().child("跟随系统 = 用 Windows 的浅/深设置。")),
+                        .child(field_description().child("跟随系统 = 使用系统的浅色/深色设置。")),
                 )
                 .child(
                     field()
@@ -116,20 +116,18 @@ pub fn settings_dialog(ctx: Ctx) -> impl IntoElement {
                             description_item()
                                 .child(description_term().child("版本"))
                                 .child(
-                                    description_details().child(format!(
-                                        "{} · NSH 0.10.0",
-                                        env!("CARGO_PKG_VERSION")
-                                    )),
+                                    description_details()
+                                        .child(env!("CARGO_PKG_VERSION").to_string()),
                                 ),
                         )
                         .child(
                             description_item()
-                                .child(description_term().child("内核"))
+                                .child(description_term().child("代理引擎"))
                                 .child(description_details().child(core)),
                         )
                         .child(
                             description_item()
-                                .child(description_term().child("CA 目录"))
+                                .child(description_term().child("证书目录"))
                                 .child(
                                     description_details().child(
                                         service::ca_dir()
@@ -162,13 +160,18 @@ pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
     let go = move || actions::run_confirm(ctx);
     let irreversible = confirm.irreversible;
 
+    // 不可逆的说明只留一处：下面那条 destructive 告警已经说了「不可撤销」，
+    // 副标题再写一遍就是同一件事说三次。可逆动作没有告警，副标题才有存在价值。
+    let subtitle = (!irreversible).then(|| confirm.note.clone());
+
+    let mut header = dialog_header().child(dialog_title().child(confirm.title.clone()));
+    if let Some(subtitle) = subtitle {
+        header = header.child(dialog_description().child(subtitle));
+    }
+
     let content = dialog_content()
         .app_class(Some("w-[420px]".into()))
-        .child(
-            dialog_header()
-                .child(dialog_title().child(confirm.title.clone()))
-                .child(dialog_description().child(confirm.note.clone())),
-        )
+        .child(header)
         .child(envboard_ui::chrome::body_text(confirm.body.clone()));
 
     let content = if irreversible {
@@ -176,7 +179,7 @@ pub fn confirm_dialog(ctx: Ctx) -> AnyElement {
             alert()
                 .variant(AlertVariant::Destructive)
                 .child(alert_title().child("此操作不可撤销"))
-                .child(alert_description().child("请确认后再继续。")),
+                .child(alert_description().child("确认后会立即生效。")),
         )
     } else {
         content

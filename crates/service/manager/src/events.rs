@@ -80,7 +80,7 @@ impl ControlEventLog {
             // 轮转失败不丢事件：继续往原文件追加（体积上限变为"尽力"）。
             self.logger.log(
                 LogLevel::Warn,
-                &format!("cannot rotate {}: {error}", self.path.display()),
+                &format!("无法轮转 {}：{error}", self.path.display()),
             );
         }
         if let Err(error) = self.port.append(&self.path, line) {
@@ -100,12 +100,9 @@ impl ControlEventLog {
         let parsed = envboard_events::parse_log(&text).map_err(|error| match error {
             ParseError::SeqGap { .. } => Error::new(
                 ErrorCode::InternalError,
-                format!("events log has a seq gap (truncated externally?): {error}"),
+                format!("事件日志序号出现缺口（可能被外部截断）：{error}"),
             ),
-            other => Error::new(
-                ErrorCode::InternalError,
-                format!("events log is unreadable: {other}"),
-            ),
+            other => Error::new(ErrorCode::InternalError, format!("事件日志不可读：{other}")),
         })?;
         let selected: Vec<serde_json::Value> = parsed
             .into_iter()

@@ -218,12 +218,7 @@ impl EngineInstance {
             .name(format!("envboard-engine-{}", bound.port))
             .stack_size(8 * 1024 * 1024)
             .spawn(move || run_thread(thread_shared))
-            .map_err(|e| {
-                Error::new(
-                    ErrorCode::InternalError,
-                    format!("cannot spawn engine thread: {e}"),
-                )
-            })?;
+            .map_err(|e| Error::new(ErrorCode::InternalError, format!("无法启动引擎线程：{e}")))?;
         Ok(EngineInstance {
             shared,
             join: Mutex::new(Some(join)),
@@ -238,7 +233,7 @@ impl EngineInstance {
             return Err(Error::new(
                 ErrorCode::InvalidConfig,
                 format!(
-                    "listen is a stop-time field: bound at {}, cannot move in place; restart the instance",
+                    "监听地址是停机字段（当前绑定在 {}），不能就地修改；请重启实例",
                     self.shared.bound
                 ),
             ));
@@ -343,7 +338,7 @@ fn finish_stop(
             Err(Error::new(
                 ErrorCode::InternalError,
                 format!(
-                    "engine stop timed out after {} ms; instance retained for retry",
+                    "引擎停止超时（已等 {} ms）；实例保留以便重试",
                     within.as_millis()
                 ),
             )),
@@ -357,7 +352,7 @@ fn finish_stop(
         }
         Err(_) => Err(Error::new(
             ErrorCode::InternalError,
-            "engine thread panicked while stopping".to_string(),
+            "停止过程中引擎线程崩溃".to_string(),
         )),
     };
     (result, None)
@@ -374,7 +369,7 @@ fn run_thread(shared: Arc<Shared>) {
                 set_state(
                     &shared,
                     EngineState::Failed {
-                        reason: format!("cannot build runtime: {e}"),
+                        reason: format!("无法创建运行时：{e}"),
                     },
                     Some(e.to_string()),
                 );
@@ -387,7 +382,7 @@ fn run_thread(shared: Arc<Shared>) {
         set_state(
             &shared,
             EngineState::Failed {
-                reason: "engine thread panicked".to_string(),
+                reason: "引擎线程崩溃".to_string(),
             },
             Some("panic".to_string()),
         );
@@ -411,7 +406,7 @@ async fn engine_main(shared: Arc<Shared>) {
             set_state(
                 &shared,
                 EngineState::Failed {
-                    reason: format!("bind failed: {error}"),
+                    reason: format!("绑定失败：{error}"),
                 },
                 Some(error.to_string()),
             );
@@ -441,7 +436,7 @@ async fn engine_main(shared: Arc<Shared>) {
                         set_state(
                             &shared,
                             EngineState::Unhealthy {
-                                reason: format!("accept: {error}"),
+                                reason: format!("接收连接失败：{error}"),
                             },
                             Some(error.to_string()),
                         );
